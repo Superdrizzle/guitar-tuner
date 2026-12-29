@@ -48,91 +48,40 @@
 
   function setStatus(msg) { $("status").textContent = msg; }
 
-  function inputLabel(d, i) {
-    var label = (d.label || "").trim();
-    var low = label.toLowerCase();
-    if (/usb|digital|interface|headset|wired|line.?in|guitar/.test(low)) {
-      return "🎸 Audio input — " + label;
-    }
-    if (/default/.test(low) || d.deviceId === "default") return "🎤 Microphone (default)";
-    if (/mic|built.?in|internal/.test(low)) return "🎤 " + label;
-    if (label) return "🎸 Audio input — " + label;
-    return "🎸 Audio input " + (i + 1) + " (digital)";
-  }
-  function isDigitalOption(o) {
-    return o && o.textContent.indexOf("Audio input") !== -1;
-  }
-  var autoSwitchedToDigital = false;
   async function refreshInputs() {
     try {
       var devices = await navigator.mediaDevices.enumerateDevices();
-      var seen = {}, inputs = [];
-      devices.forEach(function (d) {
-        if (d.kind !== "audioinput") return;
-        var key = d.deviceId || d.label;
-        if (!key || seen[key]) return;
-        seen[key] = true; inputs.push(d);
-      });
+      var inputs = devices.filter(function (d) { return d.kind === "audioinput"; });
       var sel = $("inputSelect"), current = sel.value;
-      sel.innerHTML = "";
-      if (!inputs.length) {
-        sel.innerHTML = '<option value="">🎤 Microphone (default)</option>';
-        return;
-      }
+      sel.innerHTML = '<option value="">Default microphone</option>';
       inputs.forEach(function (d, i) {
         var o = document.createElement("option");
         o.value = d.deviceId;
-        o.textContent = inputLabel(d, i);
+        o.textContent = d.label || ("Audio input " + (i + 1));
         sel.appendChild(o);
       });
-      // Keep the user's selection across refreshes when it still exists.
-      var stillThere = Array.prototype.some.call(sel.options, function (o) { return o.value === current; });
-      if (stillThere && current) sel.value = current;
-      // A digital/USB input appearing means a guitar is plugged in: use it.
-      var digital = Array.prototype.filter.call(sel.options, isDigitalOption)[0];
-      if (digital && !autoSwitchedToDigital && sel.value !== digital.value && !current) {
-        autoSwitchedToDigital = true;
-        sel.value = digital.value;
-        setStatus("🎸 Audio input detected — switching to it.");
-        start();
-        return;
-      }
-      if (inputs.length > 1) {
-        setStatus(inputs.length + " inputs found — pick 🎸 Audio input for digital, 🎤 for microphone.");
-      }
+      sel.value = current;
+      if (inputs.length > 1) setStatus(inputs.length + " inputs found — pick your digital/USB input or mic.");
     } catch (e) { /* labels need permission first; defaults still work */ }
   }
-  $("refreshInputs").addEventListener("click", function () {
-    autoSwitchedToDigital = false;
-    refreshInputs();
-  });
+  $("refreshInputs").addEventListener("click", refreshInputs);
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", refreshInputs);
   }
+  refreshInputs();
 
   async function start() {
     ensureCtx();
     stopStream();
-    var sel = $("inputSelect");
-    var deviceId = sel.value;
-    var chosen = sel.options[sel.selectedIndex];
-    var base = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-    var attempts = [];
-    if (deviceId) {
-      attempts.push(Object.assign({ deviceId: { exact: deviceId } }, base));
-      attempts.push(Object.assign({ deviceId: { ideal: deviceId } }, base));
-    }
-    attempts.push(base);
-    var lastErr = null;
-    for (var i = 0; i < attempts.length; i++) {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: attempts[i] });
-        lastErr = null;
-        break;
-      } catch (e) { lastErr = e; }
-    }
-    if (!stream) {
-      setStatus("Couldn't open that input (" + (lastErr && lastErr.name) + "). Try 🎤 Microphone.");
+    var deviceId = $("inputSelect").value;
+    var audio = {
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false
+    };
+    if (deviceId) audio.deviceId = { exact: deviceId };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audio });
+    } catch (e) {
+      setStatus("Couldn't open that input (" + e.name + "). Try the default microphone.");
       return;
     }
     var source = ctx.createMediaStreamSource(stream);
@@ -143,12 +92,7 @@
     source.connect(analyser);
     $("recordBtn").disabled = false;
     var track = stream.getAudioTracks()[0];
-    var trackLabel = track && track.label ? track.label : "";
-    if (isDigitalOption(chosen) || /usb|digital|interface|headset|wired/i.test(trackLabel)) {
-      setStatus("🎸 Listening: Audio input" + (trackLabel ? " — " + trackLabel : " (digital)"));
-    } else {
-      setStatus("🎤 Listening: " + (trackLabel || "Microphone"));
-    }
+    setStatus("Listening: " + (track && track.label ? track.label : "microphone"));
     refreshInputs();
     cancelAnimationFrame(raf);
     loop();
@@ -327,7 +271,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION = "0.3.1";
+  var APP_VERSION = "0.3.2";
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
