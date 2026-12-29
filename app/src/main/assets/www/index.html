@@ -60,6 +60,22 @@
   <input id="masterVol" type="range" min="0" max="100" value="80">
 </section>
 
+<section class="card" id="metroCard">
+  <h2>🕰 Metronome — practice</h2>
+  <div class="row" style="align-items:center;gap:10px">
+    <button id="metroToggle">▶ Start</button>
+    <button id="metroTap">Tap tempo</button>
+    <span id="metroBpmLabel" style="font-weight:700">90 BPM</span>
+    <span id="metroBeat" style="font-size:22px">○ ○ ○ ○</span>
+  </div>
+  <label>Tempo <input id="metroBpm" type="range" min="40" max="220" value="90" style="width:100%"></label>
+  <div class="row">
+    <label>Beats <select id="metroBeats"><option>2</option><option>3</option>
+      <option selected>4</option><option>6</option></select></label>
+    <label>Click volume <input id="metroVol" type="range" min="0" max="100" value="50"></label>
+    <span id="practiceTime">Practice 0:00</span>
+  </div>
+</section>
 <section class="card" id="updateCard">
   <h2>⬆ Updates</h2>
   <p id="updateStatus" class="hint">Checking for updates…</p>

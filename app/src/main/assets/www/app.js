@@ -304,7 +304,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.4.0';
+  var APP_VERSION='0.5.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -346,3 +346,45 @@
   // pressing Record turns the tuner off, stopping brings it back).
   start();
 })();
+
+  /* Metronome: soft woodblock click (sine burst, no harsh beep) */
+  var metro={on:false,bpm:90,beat:0,next:0,timer:null,started:0,taps:[]};
+  function softClick(when,accent){
+    var vol=+$("metroVol").value/100*0.5;
+    var o=ctx.createOscillator(),g=ctx.createGain(),f=ctx.createBiquadFilter();
+    o.type="sine";o.frequency.setValueAtTime(accent?880:660,when);
+    o.frequency.exponentialRampToValueAtTime(accent?660:520,when+0.045);
+    f.type="lowpass";f.frequency.value=1800;
+    g.gain.setValueAtTime(0,when);
+    g.gain.linearRampToValueAtTime(vol*(accent?1:0.65),when+0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001,when+0.09);
+    o.connect(f).connect(g).connect(ctx.destination);
+    o.start(when);o.stop(when+0.12);}
+  function metroSchedule(){
+    while(metro.next<ctx.currentTime+0.15){
+      var beats=+$("metroBeats").value;
+      softClick(metro.next,metro.beat%beats===0);
+      (function(b,when){setTimeout(function(){
+        var dots=[];for(var i=0;i<beats;i++)dots.push(i===b%beats?"●":"○");
+        $("metroBeat").textContent=dots.join(" ");
+      },Math.max(0,(when-ctx.currentTime)*1000));})(metro.beat,metro.next);
+      metro.next+=60/metro.bpm;metro.beat++;}
+    var s=Math.floor((Date.now()-metro.started)/1000);
+    $("practiceTime").textContent="Practice "+Math.floor(s/60)+":"+("0"+s%60).slice(-2);}
+  $("metroToggle").addEventListener("click",async function(){
+    if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+    metro.on=!metro.on;
+    this.textContent=metro.on?"■ Stop":"▶ Start";
+    if(metro.on){metro.beat=0;metro.next=ctx.currentTime+0.06;
+      metro.started=Date.now();metro.timer=setInterval(metroSchedule,40);}
+    else{clearInterval(metro.timer);$("metroBeat").textContent="○ ○ ○ ○";}});
+  $("metroBpm").addEventListener("input",function(){
+    metro.bpm=+this.value;$("metroBpmLabel").textContent=metro.bpm+" BPM";});
+  $("metroTap").addEventListener("click",function(){
+    var now=Date.now();metro.taps=metro.taps.filter(function(x){return now-x<2500;});
+    metro.taps.push(now);
+    if(metro.taps.length>1){
+      var avg=(metro.taps[metro.taps.length-1]-metro.taps[0])/(metro.taps.length-1);
+      metro.bpm=Math.max(40,Math.min(220,Math.round(60000/avg)));
+      $("metroBpm").value=metro.bpm;
+      $("metroBpmLabel").textContent=metro.bpm+" BPM";}});
