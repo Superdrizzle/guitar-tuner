@@ -15,4 +15,10 @@
 
 ## License
 
-Open source — license to be added.
+MIT — see [LICENSE](LICENSE).
+
+## Support ☕
+
+If this is useful, you can support development: **[buymeacoffee.com/Superdrizzle](https://buymeacoffee.com/Superdrizzle)**
+
+<p align="center"><a href="https://buymeacoffee.com/Superdrizzle"><img src="docs/bmc-qr.svg" alt="Buy Me a Coffee QR code" width="180"></a></p>
