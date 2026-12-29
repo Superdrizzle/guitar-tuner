@@ -1,0 +1,158 @@
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var ctx = null, stream = null, analyser = null, raf = null;
+  var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
+  var smoothed = 0;
+
+  // String buttons + reference tones
+  Pitch.STRINGS.forEach(function (s) {
+    var b = document.createElement("button");
+    b.type = "button"; b.textContent = s.name; b.dataset.freq = s.freq; b.dataset.name = s.name;
+    b.addEventListener("click", function () { playTone(s.freq); });
+    $("strings").appendChild(b);
+  });
+
+  function playTone(freq) {
+    ensureCtx();
+    var osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = "triangle"; osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 2.2);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 2.3);
+  }
+
+  function ensureCtx() {
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === "suspended") ctx.resume();
+    return ctx;
+  }
+
+  function setStatus(msg) { $("status").textContent = msg; }
+
+  async function refreshInputs() {
+    try {
+      var devices = await navigator.mediaDevices.enumerateDevices();
+      var inputs = devices.filter(function (d) { return d.kind === "audioinput"; });
+      var sel = $("inputSelect"), current = sel.value;
+      sel.innerHTML = '<option value="">Default microphone</option>';
+      inputs.forEach(function (d, i) {
+        var o = document.createElement("option");
+        o.value = d.deviceId;
+        o.textContent = d.label || ("Audio input " + (i + 1));
+        sel.appendChild(o);
+      });
+      sel.value = current;
+      if (inputs.length > 1) setStatus(inputs.length + " inputs found — pick your digital/USB input or mic.");
+    } catch (e) { /* labels need permission first; defaults still work */ }
+  }
+  $("refreshInputs").addEventListener("click", refreshInputs);
+  if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+    navigator.mediaDevices.addEventListener("devicechange", refreshInputs);
+  }
+  refreshInputs();
+
+  async function start() {
+    ensureCtx();
+    stopStream();
+    var deviceId = $("inputSelect").value;
+    var audio = {
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false
+    };
+    if (deviceId) audio.deviceId = { exact: deviceId };
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audio });
+    } catch (e) {
+      setStatus("Couldn't open that input (" + e.name + "). Try the default microphone.");
+      return;
+    }
+    var source = ctx.createMediaStreamSource(stream);
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 4096;
+    source.connect(analyser);
+    $("recordBtn").disabled = false;
+    $("startBtn").textContent = "↻ Restart with selected input";
+    var track = stream.getAudioTracks()[0];
+    setStatus("Listening: " + (track && track.label ? track.label : "microphone"));
+    refreshInputs();
+    cancelAnimationFrame(raf);
+    loop();
+  }
+  $("startBtn").addEventListener("click", start);
+
+  function stopStream() {
+    if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+    stream = null;
+  }
+
+  var buf = new Float32Array(4096);
+  function loop() {
+    raf = requestAnimationFrame(loop);
+    if (!analyser) return;
+    analyser.getFloatTimeDomainData(buf);
+    var result = Pitch.detectPitch(buf, ctx.sampleRate);
+    if (!result || result.clarity < 0.6) return;
+    smoothed = smoothed ? smoothed * 0.7 + result.freq * 0.3 : result.freq;
+    if (Math.abs(smoothed - result.freq) / result.freq > 0.06) smoothed = result.freq;
+    render(smoothed);
+  }
+
+  function render(freq) {
+    var note = Pitch.freqToNote(freq);
+    var good = Math.abs(note.cents) <= 5;
+    $("noteName").textContent = note.name + note.octave;
+    $("noteName").className = "note" + (good ? " good" : "");
+    $("freq").textContent = freq.toFixed(1) + " Hz";
+    $("cents").textContent = (note.cents > 0 ? "+" : "") + note.cents + " cents";
+    var pct = 50 + Math.max(-50, Math.min(50, note.cents)) ;
+    var needle = $("needle");
+    needle.style.left = "calc(" + pct + "% - 3px)";
+    needle.className = good ? "good" : "";
+    var tune = $("inTune");
+    tune.textContent = good ? "✓ In tune" : (note.cents < 0 ? "Tune up ↑" : "Tune down ↓");
+    tune.className = "inTune" + (good ? " good" : "");
+    var near = Pitch.nearestString(freq);
+    Array.prototype.forEach.call($("strings").children, function (b) {
+      b.className = b.dataset.name === near.name ? (good && near.cents <= 5 ? "good" : "near") : "";
+    });
+  }
+
+  // Recorder
+  $("recordBtn").addEventListener("click", function () {
+    if (recorder && recorder.state === "recording") { recorder.stop(); return; }
+    if (!stream) return;
+    chunks = [];
+    recorder = new MediaRecorder(stream);
+    recorder.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+    recorder.onstop = saveTake;
+    recorder.start();
+    recStart = Date.now();
+    $("recordBtn").textContent = "■ Stop";
+    recTimer = setInterval(function () {
+      var s = Math.floor((Date.now() - recStart) / 1000);
+      $("recTime").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    }, 250);
+  });
+
+  function saveTake() {
+    clearInterval(recTimer);
+    $("recordBtn").textContent = "● Record";
+    $("recTime").textContent = "0:00";
+    var type = recorder.mimeType || "audio/webm";
+    var blob = new Blob(chunks, { type: type });
+    var url = URL.createObjectURL(blob);
+    takeCount++;
+    var ext = type.indexOf("mp4") >= 0 ? "m4a" : type.indexOf("ogg") >= 0 ? "ogg" : "webm";
+    var li = document.createElement("li");
+    var label = document.createElement("span");
+    label.textContent = "Take " + takeCount;
+    var audio = document.createElement("audio");
+    audio.controls = true; audio.src = url;
+    var a = document.createElement("a");
+    a.href = url; a.download = "guitar-take-" + takeCount + "." + ext; a.textContent = "⬇";
+    li.appendChild(label); li.appendChild(audio); li.appendChild(a);
+    $("takes").prepend(li);
+  }
+})();

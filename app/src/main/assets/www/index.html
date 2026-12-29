@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Guitar Tuner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>🎸 Guitar Tuner</h1>
+  <p class="sub">Tuner · Recorder · digital input &amp; microphone</p>
+</header>
+
+<section class="card" id="inputCard">
+  <label for="inputSelect">Audio input</label>
+  <div class="row">
+    <select id="inputSelect"><option value="">Default microphone</option></select>
+    <button id="refreshInputs" type="button">↻</button>
+  </div>
+  <p class="hint">Plug in a USB interface for digital guitar input, or use the phone mic for acoustic. Pick the input, then start.</p>
+  <button id="startBtn" class="primary" type="button">▶ Start tuner</button>
+  <p id="status" class="status">Not listening yet.</p>
+</section>
+
+<section class="card tuner">
+  <div id="noteName" class="note">—</div>
+  <div id="freq" class="freq">0.0 Hz</div>
+  <div class="meter"><div class="center"></div><div id="needle"></div></div>
+  <div class="meterLabels"><span>♭ flat</span><span id="cents">0 cents</span><span>sharp ♯</span></div>
+  <div id="inTune" class="inTune">Play a string…</div>
+  <div class="strings" id="strings"></div>
+  <p class="hint">Tap a string for its reference tone. Standard tuning E A D G B e.</p>
+</section>
+
+<section class="card">
+  <h2>⏺ Recorder</h2>
+  <div class="row">
+    <button id="recordBtn" class="primary" type="button" disabled>● Record</button>
+    <span id="recTime" class="recTime">0:00</span>
+  </div>
+  <ul id="takes" class="takes"></ul>
+  <p class="hint">Records from the selected input. Takes stay on this device; download to keep one.</p>
+</section>
+
+<footer>Open source · MIT · buymeacoffee.com/Superdrizzle</footer>
+<script src="pitch.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
