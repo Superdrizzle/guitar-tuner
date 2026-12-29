@@ -89,7 +89,7 @@
     analyser.fftSize = 4096;
     source.connect(analyser);
     $("recordBtn").disabled = false;
-    $("startBtn").textContent = "↻ Restart with selected input";
+    $("startBtn").textContent = "↻ Switch to selected input";
     var track = stream.getAudioTracks()[0];
     setStatus("Listening: " + (track && track.label ? track.label : "microphone"));
     refreshInputs();
@@ -189,4 +189,8 @@
     li.appendChild(label); li.appendChild(audio); li.appendChild(a);
     $("takes").prepend(li);
   }
+
+  // Start with the tuner on (record is ready as soon as the input opens;
+  // pressing Record turns the tuner off, stopping brings it back).
+  start();
 })();
