@@ -5,12 +5,28 @@
   var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
   var smoothed = 0, tunerPaused = false;
 
-  // String buttons + reference tones
-  Pitch.STRINGS.forEach(function (s) {
-    var b = document.createElement("button");
-    b.type = "button"; b.textContent = s.name; b.dataset.freq = s.freq; b.dataset.name = s.name;
-    b.addEventListener("click", function () { playTone(s.freq); });
-    $("strings").appendChild(b);
+  // Tuning menu + string buttons + reference tones
+  var currentStrings = Pitch.STRINGS;
+  Object.keys(Pitch.TUNINGS).forEach(function (name) {
+    var o = document.createElement("option");
+    o.value = name; o.textContent = name;
+    $("tuningSelect").appendChild(o);
+  });
+  function renderStrings() {
+    $("strings").innerHTML = "";
+    currentStrings.forEach(function (s, i) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = s.name;
+      b.dataset.freq = s.freq; b.dataset.index = i;
+      b.addEventListener("click", function () { playTone(s.freq); });
+      $("strings").appendChild(b);
+    });
+  }
+  renderStrings();
+  $("tuningSelect").addEventListener("change", function () {
+    currentStrings = Pitch.TUNINGS[this.value] || Pitch.STRINGS;
+    renderStrings();
+    setStatus("Tuning: " + this.value);
   });
 
   function playTone(freq) {
@@ -102,7 +118,7 @@
   function render(freq) {
     var note = Pitch.freqToNote(freq);
     var good = Math.abs(note.cents) <= 5;
-    $("noteName").textContent = note.name + note.octave;
+    $("noteName").textContent = note.name;
     $("noteName").className = "note" + (good ? " good" : "");
     $("freq").textContent = freq.toFixed(1) + " Hz";
     $("cents").textContent = (note.cents > 0 ? "+" : "") + note.cents + " cents";
@@ -113,9 +129,9 @@
     var tune = $("inTune");
     tune.textContent = good ? "✓ In tune" : (note.cents < 0 ? "Tune up ↑" : "Tune down ↓");
     tune.className = "inTune" + (good ? " good" : "");
-    var near = Pitch.nearestString(freq);
+    var near = Pitch.nearestString(freq, currentStrings);
     Array.prototype.forEach.call($("strings").children, function (b) {
-      b.className = b.dataset.name === near.name ? (good && near.cents <= 5 ? "good" : "near") : "";
+      b.className = +b.dataset.index === near.index ? (good && near.cents <= 5 ? "good" : "near") : "";
     });
   }
 

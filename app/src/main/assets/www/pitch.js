@@ -3,11 +3,19 @@
 (function (global) {
   "use strict";
   var NOTE_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  var STRINGS = [
-    { name: "E2", freq: 82.41 }, { name: "A2", freq: 110.0 },
-    { name: "D3", freq: 146.83 }, { name: "G3", freq: 196.0 },
-    { name: "B3", freq: 246.94 }, { name: "E4", freq: 329.63 }
-  ];
+  function s(name, freq) { return { name: name, freq: freq }; }
+  var TUNINGS = {
+    "Standard (E A D G B e)": [s("E",82.41),s("A",110.00),s("D",146.83),s("G",196.00),s("B",246.94),s("e",329.63)],
+    "Drop D (D A D G B e)": [s("D",73.42),s("A",110.00),s("D",146.83),s("G",196.00),s("B",246.94),s("e",329.63)],
+    "Half step down (Eb Ab Db Gb Bb eb)": [s("Eb",77.78),s("Ab",103.83),s("Db",138.59),s("Gb",185.00),s("Bb",233.08),s("eb",311.13)],
+    "Whole step down (D G C F A d)": [s("D",73.42),s("G",98.00),s("C",130.81),s("F",174.61),s("A",220.00),s("d",293.66)],
+    "Drop C (C G C F A d)": [s("C",65.41),s("G",98.00),s("C",130.81),s("F",174.61),s("A",220.00),s("d",293.66)],
+    "DADGAD (D A D G A d)": [s("D",73.42),s("A",110.00),s("D",146.83),s("G",196.00),s("A",220.00),s("d",293.66)],
+    "Open G (D G D G B d)": [s("D",73.42),s("G",98.00),s("D",146.83),s("G",196.00),s("B",246.94),s("d",293.66)],
+    "Open D (D A D F# A d)": [s("D",73.42),s("A",110.00),s("D",146.83),s("F#",185.00),s("A",220.00),s("d",293.66)],
+    "Open E (E B E G# B e)": [s("E",82.41),s("B",123.47),s("E",164.81),s("G#",207.65),s("B",246.94),s("e",329.63)]
+  };
+  var STRINGS = TUNINGS["Standard (E A D G B e)"];
 
   // Returns {freq, clarity} or null. Range covers low E (82 Hz) with drop
   // tunings down to ~55 Hz up to high harmonics region ~1200 Hz.
@@ -74,16 +82,16 @@
     };
   }
 
-  function nearestString(freq) {
+  function nearestString(freq, strings) {
     var best = null;
-    STRINGS.forEach(function (s) {
+    (strings || STRINGS).forEach(function (s, i) {
       var cents = Math.abs(1200 * Math.log2(freq / s.freq));
-      if (!best || cents < best.cents) best = { name: s.name, freq: s.freq, cents: cents };
+      if (!best || cents < best.cents) best = { name: s.name, freq: s.freq, cents: cents, index: i };
     });
     return best;
   }
 
-  var api = { detectPitch: detectPitch, freqToNote: freqToNote, nearestString: nearestString, STRINGS: STRINGS };
+  var api = { detectPitch: detectPitch, freqToNote: freqToNote, nearestString: nearestString, STRINGS: STRINGS, TUNINGS: TUNINGS };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   global.Pitch = api;
 })(typeof window !== "undefined" ? window : globalThis);
