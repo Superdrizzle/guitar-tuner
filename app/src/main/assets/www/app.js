@@ -304,7 +304,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.5.0';
+  var APP_VERSION='0.5.1';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -345,7 +345,6 @@
   // Start with the tuner on (record is ready as soon as the input opens;
   // pressing Record turns the tuner off, stopping brings it back).
   start();
-})();
 
   /* Metronome: soft woodblock click (sine burst, no harsh beep) */
   var metro={on:false,bpm:90,beat:0,next:0,timer:null,started:0,taps:[]};
@@ -388,3 +387,6 @@
       metro.bpm=Math.max(40,Math.min(220,Math.round(60000/avg)));
       $("metroBpm").value=metro.bpm;
       $("metroBpmLabel").textContent=metro.bpm+" BPM";}});
+
+})();
+
