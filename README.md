@@ -6,6 +6,14 @@
 
 **[⬇ Download the latest APK](https://github.com/Superdrizzle/guitar-tuner/releases/latest)** · Android 8.0+ · MIT
 
+## 🎬 Demo — Tune. Record. Stomp.
+
+
+
+https://github.com/user-attachments/assets/25b032dc-ebef-432b-9a88-439219fa0dce
+
+
+
 ## Features
 
 - 🎸 **Tuner** — accurate chromatic tuning for every string
