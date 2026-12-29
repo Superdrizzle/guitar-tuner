@@ -1,0 +1,51 @@
+name: Build and release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release (e.g. 0.1.6)"
+        required: true
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+      - name: Name APK
+        id: apk
+        run: |
+          VERSION="${{ inputs.version }}"
+          if [ -z "$VERSION" ]; then VERSION="${GITHUB_REF_NAME#v}"; fi
+          cp app/build/outputs/apk/debug/app-debug.apk "GuitarTuner-$VERSION-debug.apk"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.apk.outputs.version }}
+          name: Guitar Tuner v${{ steps.apk.outputs.version }}
+          files: GuitarTuner-${{ steps.apk.outputs.version }}-debug.apk
+          body: |
+            Guitar tuner, recorder. Android APK (8.0+).
+
+            - Tuner on at launch; pressing Record turns the tuner off, stopping brings it back
+            - Digital (USB) guitar input picker + microphone for acoustic
+            - Alternate tunings: Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
+            - Grey glass interface, E A D G B e
+            - In-app update check against this release
+
+            Install: download the APK below and tap it. Future updates: open the app, tap Download update.
