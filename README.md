@@ -1,17 +1,24 @@
+![Guitar Tuner](docs/banner.svg)
+
 # Guitar Tuner 🎸
 
-**Guitar tuner, recorder.** An open source Android app (APK) for tuning and recording guitar.
+**Tune. Record. Stomp.** Guitar tuner, recorder and simulated pedalboard — an open source Android app (APK) for tuning, recording and playing guitar through digital input or microphone.
+
+**[⬇ Download the latest APK](https://github.com/Superdrizzle/guitar-tuner/releases/latest)** · Android 8.0+ · MIT
 
 ## Features
 
 - 🎸 **Tuner** — accurate chromatic tuning for every string
 - 🔌 **Digital guitar input** — plug in via USB audio interface / digital input for clean, direct signal
 - 🎤 **Microphone mode** — tune and record acoustic guitar with the phone mic, no cables needed
-- ⏺️ **Recorder** — record your playing and play it back
+- ⏺️ **Recorder** — record your playing (pedal sound included) and play it back
+- 🎛️ **Pedals** — Compressor, Overdrive, Distortion, Chorus and Delay for digital input, switch by icon
+- 🎼 **Alternate tunings** — Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
+- ⬆️ **Easy updates** — the app checks GitHub Releases and offers one-tap download
 
 ## Status
 
-🚧 v0.1.0 in development — tuner, recorder, input picker and reference tones work; APK releases will be published here on GitHub Releases.
+✅ v0.2.1 — tuner, recorder, pedalboard, alternate tunings and in-app updates. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [BRANDING.md](BRANDING.md).
 
 ## Build
 
