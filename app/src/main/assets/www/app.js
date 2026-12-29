@@ -190,6 +190,45 @@
     $("takes").prepend(li);
   }
 
+  // --- Easy updates: check GitHub Releases, one tap to download the APK ---
+  var APP_VERSION = "0.1.5";
+  var updateUrl = null;
+  function newer(a, b) { // is a > b ?
+    var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
+    for (var i = 0; i < 3; i++) { if ((pa[i]||0) !== (pb[i]||0)) return (pa[i]||0) > (pb[i]||0); }
+    return false;
+  }
+  async function checkForUpdate(manual) {
+    var el = $("updateStatus");
+    if (manual) el.textContent = "Checking for updates…";
+    try {
+      var r = await fetch("https://api.github.com/repos/Superdrizzle/guitar-tuner/releases/latest",
+        { headers: { "Accept": "application/vnd.github+json" } });
+      if (!r.ok) throw new Error(r.status);
+      var rel = await r.json();
+      var latest = (rel.tag_name || "").replace(/^v/, "");
+      var apk = (rel.assets || []).find(function (a) { return /\.apk$/i.test(a.name); });
+      if (latest && apk && newer(latest, APP_VERSION)) {
+        updateUrl = apk.browser_download_url;
+        el.textContent = "Update available: v" + latest + " (you have v" + APP_VERSION + ").";
+        $("updateBtn").hidden = false;
+        $("updateBtn").textContent = "⬇ Download v" + latest;
+      } else {
+        el.textContent = "You're up to date (v" + APP_VERSION + ").";
+        $("updateBtn").hidden = true;
+      }
+    } catch (e) {
+      el.textContent = "Couldn't check for updates (offline?). You have v" + APP_VERSION + ".";
+    }
+  }
+  $("checkUpdateBtn").addEventListener("click", function () { checkForUpdate(true); });
+  $("updateBtn").addEventListener("click", function () {
+    if (!updateUrl) return;
+    $("updateStatus").textContent = "Downloading… tap the finished-download notification to install.";
+    window.location.href = updateUrl;
+  });
+  checkForUpdate(false);
+
   // Start with the tuner on (record is ready as soon as the input opens;
   // pressing Record turns the tuner off, stopping brings it back).
   start();
