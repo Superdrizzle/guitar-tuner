@@ -41,7 +41,7 @@ class PedalProcessor extends AudioWorkletProcessor {
     super();
     const sr=sampleRate;
     this.state={compressor:{on:false,amount:.45},overdrive:{on:false,amount:.45},
-      distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45}};
+      distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45},gate:{on:false,amount:.4},cab:{on:false,amount:.6}};
     this.port.onmessage=(e)=>{
       const m=e.data;
       if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;}
@@ -58,6 +58,12 @@ class PedalProcessor extends AudioWorkletProcessor {
     this.chorusLine=new DelayLine(Math.ceil(sr*0.06));
     this.lfoPhase=0; this.bbSmooth=new OnePole(); this.chorusLP=new Biquad();
     this.chorusLP.set('lowpass',6500,0.7,sr);
+    // noise gate + cab sim
+    this.gateEnv=0; this.gateGain=1;
+    this.cabHP=new Biquad(); this.cabHP.set('highpass',85,0.8,sr);
+    this.cabLP=new Biquad(); this.cabLP.set('lowpass',5200,0.9,sr);
+    this.cabLP2=new Biquad(); this.cabLP2.set('lowpass',3800,0.7,sr);
+    this.cabThump=new OnePole(); this.cabAir=new OnePole();
     // delay
     this.delayLine=new DelayLine(Math.ceil(sr*1.5));
     this.delayDamp=new OnePole();
@@ -80,6 +86,15 @@ class PedalProcessor extends AudioWorkletProcessor {
       const inp=input[Math.min(ch,input.length-1)], out=output[ch];
       for(let i=0;i<out.length;i++){
         let x=inp[i];
+        // --- noise gate: kills hiss/hum between notes
+        if(s.gate.on){
+          const a=s.gate.amount, thresh=0.004+a*a*0.09;
+          const coeff=Math.abs(x)>this.gateEnv?0.02:0.0012;
+          this.gateEnv+=coeff*(Math.abs(x)-this.gateEnv);
+          const target=this.gateEnv>thresh?1:Math.max(0,this.gateEnv/thresh-0.25);
+          this.gateGain+=(target>this.gateGain?0.05:0.004)*(target-this.gateGain);
+          x*=this.gateGain;
+        }
         // --- compressor: soft-knee feedforward, RMS-ish detector
         if(s.compressor.on){
           const a=s.compressor.amount;
@@ -136,6 +151,16 @@ class PedalProcessor extends AudioWorkletProcessor {
         } else {
           this.delayLine.write(x);
         }
+        // --- cab sim: speaker rolloff + thump + presence (end of chain)
+        if(s.cab.on){
+          const a=s.cab.amount;
+          let y=this.cabHP.tick(x);
+          y=this.cabLP.tick(y); y=this.cabLP2.tick(y);
+          const thump=this.cabThump.lp(y,0.012);
+          const air=y-this.cabAir.lp(y,0.45);
+          y=y*(1-a*0.25)+thump*a*0.9+air*a*0.35;
+          x=x*(1-a)+y*a*1.25;
+        }
         out[i]=Math.max(-1,Math.min(1,x));
       }
     }
@@ -159,7 +184,7 @@ registerProcessor('guitar-pedals',PedalProcessor);
 
     var self = this;
     this.pedals = {};
-    ["compressor", "overdrive", "distortion", "chorus", "delay"].forEach(function (name) {
+    ["gate", "compressor", "overdrive", "distortion", "chorus", "delay", "cab"].forEach(function (name) {
       self.pedals[name] = {
         setOn: function (on) { self._send(name, "on", on); },
         setAmount: function (v) { self._send(name, "amount", v); }

@@ -138,18 +138,22 @@
 
   // Pedalboard UI: icon row to switch pedals, one panel at a time.
   var PEDAL_ICONS = {
+    gate: '<svg viewBox="0 0 48 48"><path d="M8 8v32M8 24h10M30 14v20M30 24h10M18 24h12"/><path d="M18 14l12 10-12 10z"/></svg>',
     compressor: '<svg viewBox="0 0 48 48"><path d="M6 24h4M13 14v20M19 19v10M25 10v28M31 19v10M37 14v20M42 24h2"/><path d="M11 6l4 5M37 6l-4 5M11 42l4-5M37 42l-4-5"/></svg>',
     overdrive: '<svg viewBox="0 0 48 48"><path d="M26 4c2 8-6 11-6 19a8 8 0 0 0 16 0c0-4-2-6-4-9 5 2 8 7 8 13a14 14 0 0 1-28 0C12 16 22 12 26 4z"/></svg>',
     distortion: '<svg viewBox="0 0 48 48"><path d="M27 3 10 28h11l-4 17L36 19H24z"/></svg>',
     chorus: '<svg viewBox="0 0 48 48"><path d="M4 16c5-7 10-7 15 0s10 7 15 0 7-5 10-2"/><path d="M4 27c5-7 10-7 15 0s10 7 15 0 7-5 10-2" opacity=".65"/><path d="M4 38c5-7 10-7 15 0s10 7 15 0 7-5 10-2" opacity=".35"/></svg>',
-    delay: '<svg viewBox="0 0 48 48"><circle cx="10" cy="24" r="5"/><circle cx="24" cy="24" r="4" opacity=".7"/><circle cx="36" cy="24" r="3" opacity=".45"/><circle cx="44" cy="24" r="2" opacity=".25"/></svg>'
+    delay: '<svg viewBox="0 0 48 48"><circle cx="10" cy="24" r="5"/><circle cx="24" cy="24" r="4" opacity=".7"/><circle cx="36" cy="24" r="3" opacity=".45"/><circle cx="44" cy="24" r="2" opacity=".25"/></svg>',
+    cab: '<svg viewBox="0 0 48 48"><rect x="8" y="6" width="32" height="36" rx="3"/><circle cx="24" cy="28" r="9"/><circle cx="24" cy="28" r="3"/><circle cx="24" cy="13" r="3"/></svg>'
   };
   var PEDAL_DEFS = [
+    ["gate", "Noise Gate", 40, "Kills hiss and hum between notes"],
     ["compressor", "Compressor", 45, "Evens out pick attack, adds sustain"],
     ["overdrive", "Overdrive", 45, "Warm, soft clipping — tube-style grit"],
     ["distortion", "Distortion", 55, "Hard clipping — heavy crunch"],
     ["chorus", "Chorus", 45, "Detuned shimmer, thicker clean tone"],
-    ["delay", "Delay", 45, "Echo repeats that fade out"]
+    ["delay", "Delay", 45, "Echo repeats that fade out"],
+    ["cab", "Cab Sim", 60, "Speaker cabinet — makes distortion sound like a real amp"]
   ];
   var pedalState = {}, selectedPedal = 0;
   PEDAL_DEFS.forEach(function (d) { pedalState[d[0]] = { on: false, amount: d[2] }; });
@@ -300,7 +304,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION = "0.3.2";
+  var APP_VERSION='0.4.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
