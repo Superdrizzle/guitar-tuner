@@ -6,14 +6,6 @@
 
 **[⬇ Download the latest APK](https://github.com/Superdrizzle/guitar-tuner/releases/latest)** · Android 8.0+ · MIT
 
-## 🎬 Demo — Plug in. Tune up. Play loud.
-
-
-
-https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
-
-
-
 ## Features
 
 - 🎸 **Tuner** — accurate chromatic tuning for every string
@@ -26,7 +18,7 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 
 ## Status
 
-✅ v0.2.1 — tuner, recorder, pedalboard, alternate tunings and in-app updates. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [BRANDING.md](BRANDING.md).
+✅ v0.3.0 — tuner, recorder, pedalboard, alternate tunings and in-app updates. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [BRANDING.md](BRANDING.md).
 
 ## Build
 
@@ -38,6 +30,10 @@ gradle assembleDebug
 ```
 
 The tuner/recorder UI lives in `app/src/main/assets/www/` (pitch detection in `pitch.js`, YIN-style), wrapped by a small Android WebView shell that grants microphone access. Audio input selection uses the standard media-devices API, so USB/digital interfaces and the built-in microphone both show up in the picker.
+
+## Credits
+
+Pedal DSP is inspired by [ToobAmp](https://github.com/rerdavies/ToobAmp) by Robin E. R. Davies (MIT) — CE-2-style chorus with bucket-brigade smoothing, damped-feedback delay, and oversampled gain stages, reimplemented for Web Audio (AudioWorklet) since ToobAmp itself is native LV2 for Raspberry Pi/PiPedal.
 
 ## License
 

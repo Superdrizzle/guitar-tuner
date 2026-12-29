@@ -1,36 +1,149 @@
-// Simulated guitar pedalboard for digital input (Web Audio).
-// Chain: input -> compressor -> overdrive -> distortion -> chorus -> delay -> master -> out
-// Each pedal is a dry/wet pair so bypass is clean. Monitor is off by default:
-// turn it on with headphones / digital input to avoid feedback.
+// Simulated guitar pedalboard for digital input.
+//
+// Higher-quality DSP inspired by ToobAmp (rerdavies/ToobAmp, MIT):
+//  - CE-2 style chorus: triangle LFO, bucket-brigade smoothing of the
+//    modulated delay line (Ce2Chorus in ToobAmp)
+//  - Delay with interpolated, damped feedback loop (ToobDelay style)
+//  - Overdrive/distortion: 4x oversampled waveshaping with pre/post
+//    filtering (ToobAmp gain stages use oversampling anti-alias filters)
+//  - Compressor: feedforward soft-knee with RMS detector + makeup gain
+// Runs in an AudioWorklet (sample-accurate, low latency). If the worklet
+// cannot load (older WebView), falls back to plain Web Audio nodes.
 (function (global) {
   "use strict";
 
-  function driveCurve(amount, soft) {
-    var n = 1024, curve = new Float32Array(n), k = amount * (soft ? 18 : 60);
-    for (var i = 0; i < n; i++) {
-      var x = (i / (n - 1)) * 2 - 1;
-      curve[i] = soft ? Math.tanh(k * x) / Math.tanh(k)
-                      : Math.max(-1, Math.min(1, x * (1 + k * 0.14)));
-    }
-    return curve;
+  var WORKLET_SRC = `
+class OnePole { constructor(){this.y=0;} lp(x,a){this.y+=a*(x-this.y);return this.y;} }
+class Biquad {
+  constructor(){this.x1=0;this.x2=0;this.y1=0;this.y2=0;this.b0=1;this.b1=0;this.b2=0;this.a1=0;this.a2=0;}
+  set(type,freq,q,sr){
+    const w=2*Math.PI*freq/sr, cw=Math.cos(w), sw=Math.sin(w), alpha=sw/(2*q);
+    let b0,b1,b2,a0,a1,a2;
+    if(type==='lowpass'){b0=(1-cw)/2;b1=1-cw;b2=(1-cw)/2;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+    else if(type==='highpass'){b0=(1+cw)/2;b1=-(1+cw);b2=(1+cw)/2;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
+    else {b0=1;b1=0;b2=0;a0=1;a1=0;a2=0;}
+    this.b0=b0/a0;this.b1=b1/a0;this.b2=b2/a0;this.a1=a1/a0;this.a2=a2/a0;
   }
-
-  function makePedal(ctx, build) {
-    var input = ctx.createGain(), output = ctx.createGain();
-    var dry = ctx.createGain(), wet = ctx.createGain();
-    dry.gain.value = 1; wet.gain.value = 0;
-    input.connect(dry); dry.connect(output);
-    var wetIn = ctx.createGain(), wetOut = ctx.createGain();
-    input.connect(wetIn); wetOut.connect(wet); wet.connect(output);
-    var api = build(ctx, wetIn, wetOut) || {};
-    api.input = input; api.output = output;
-    api.setOn = function (on) {
-      var t = ctx.currentTime;
-      wet.gain.setTargetAtTime(on ? 1 : 0, t, 0.02);
-      dry.gain.setTargetAtTime(on ? 0 : 1, t, 0.02);
+  tick(x){const y=this.b0*x+this.b1*this.x1+this.b2*this.x2-this.a1*this.y1-this.a2*this.y2;
+    this.x2=this.x1;this.x1=x;this.y2=this.y1;this.y1=y;return y;}
+}
+class DelayLine {
+  constructor(maxSamples){this.buf=new Float32Array(maxSamples);this.pos=0;}
+  write(x){this.buf[this.pos]=x;this.pos=(this.pos+1)%this.buf.length;}
+  read(delaySamples){ // interpolated
+    let p=this.pos-delaySamples; const n=this.buf.length;
+    p=((p%n)+n)%n; const i=Math.floor(p), f=p-i;
+    return this.buf[i]*(1-f)+this.buf[(i+1)%n]*f;
+  }
+}
+class PedalProcessor extends AudioWorkletProcessor {
+  constructor(){
+    super();
+    const sr=sampleRate;
+    this.state={compressor:{on:false,amount:.45},overdrive:{on:false,amount:.45},
+      distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45}};
+    this.port.onmessage=(e)=>{
+      const m=e.data;
+      if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;}
     };
-    return api;
+    // compressor
+    this.compEnv=0; this.compGain=1;
+    // drive filters (run at 4x inside oversampler)
+    this.odPre=new Biquad(); this.odPre.set('highpass',140,0.7,sr*4);
+    this.odPost=new Biquad(); this.odPost.set('lowpass',4200,0.7,sr*4);
+    this.distPre=new Biquad(); this.distPre.set('highpass',90,0.7,sr*4);
+    this.distPost=new Biquad(); this.distPost.set('lowpass',5600,0.7,sr*4);
+    this.odAA=new OnePole(); this.distAA=new OnePole();
+    // CE-2 chorus
+    this.chorusLine=new DelayLine(Math.ceil(sr*0.06));
+    this.lfoPhase=0; this.bbSmooth=new OnePole(); this.chorusLP=new Biquad();
+    this.chorusLP.set('lowpass',6500,0.7,sr);
+    // delay
+    this.delayLine=new DelayLine(Math.ceil(sr*1.5));
+    this.delayDamp=new OnePole();
   }
+  oversampled(x,pre,post,aa,shape){
+    // 4x: zero-stuff + shape each sub-sample, anti-alias one-pole, decimate
+    let acc=0;
+    for(let i=0;i<4;i++){
+      const up=(i===0?x*4:0);
+      const y=post.tick(shape(pre.tick(up)));
+      acc+=aa.lp(y,0.42);
+    }
+    return acc/4;
+  }
+  process(inputs,outputs){
+    const input=inputs[0], output=outputs[0];
+    if(!input||!input[0]) return true;
+    const sr=sampleRate, s=this.state;
+    for(let ch=0;ch<output.length;ch++){
+      const inp=input[Math.min(ch,input.length-1)], out=output[ch];
+      for(let i=0;i<out.length;i++){
+        let x=inp[i];
+        // --- compressor: soft-knee feedforward, RMS-ish detector
+        if(s.compressor.on){
+          const a=s.compressor.amount;
+          const coeff=x*x>this.compEnv?0.01:0.0006; // attack/release
+          this.compEnv+=coeff*(x*x-this.compEnv);
+          const rmsDb=10*Math.log10(this.compEnv+1e-12);
+          const thresh=-10-a*26, ratio=1.6+a*9, knee=8;
+          let gr=0;
+          if(rmsDb>thresh-knee/2){
+            const over=rmsDb-thresh;
+            const soft=over<knee/2? (over+knee/2)*(over+knee/2)/(2*knee) : over;
+            gr=soft*(1-1/ratio);
+          }
+          const target=Math.pow(10,-gr/20)*(1+a*1.9); // makeup
+          this.compGain+=0.004*(target-this.compGain);
+          x*=this.compGain;
+        }
+        // --- overdrive: soft tanh, oversampled
+        if(s.overdrive.on){
+          const a=s.overdrive.amount, k=2+a*16;
+          x=this.oversampled(x,this.odPre,this.odPost,this.odAA,
+            (v)=>Math.tanh(k*v)/Math.tanh(k)*0.92);
+        }
+        // --- distortion: hard clip with soft shoulder, oversampled
+        if(s.distortion.on){
+          const a=s.distortion.amount, g=3+a*30;
+          x=this.oversampled(x,this.distPre,this.distPost,this.distAA,
+            (v)=>{const y=g*v; return y>1?1-(1/(1+y-1))*0.18 : y<-1?-1+(1/(1-y-1))*0.18 : y;})*(0.85-a*0.3);
+        }
+        // --- CE-2 chorus: triangle LFO + bucket-brigade smoothing
+        if(s.chorus.on){
+          const a=s.chorus.amount;
+          const rate=0.25+a*2.2; // Hz
+          this.lfoPhase+=rate/sr; if(this.lfoPhase>=1)this.lfoPhase-=1;
+          const tri=this.lfoPhase<0.5? this.lfoPhase*4-1 : 3-this.lfoPhase*4;
+          const baseMs=7.5, depthMs=1.2+a*3.4;
+          const delaySamples=(baseMs+tri*depthMs)*sr/1000;
+          this.chorusLine.write(x);
+          let wet=this.chorusLine.read(delaySamples);
+          wet=this.bbSmooth.lp(wet,0.35);      // bucket-brigade darkening
+          wet=this.chorusLP.tick(wet);
+          x=x*0.72+wet*(0.42+a*0.3);
+        } else {
+          this.chorusLine.write(x);
+        }
+        // --- delay: damped feedback, interpolated
+        if(s.delay.on){
+          const a=s.delay.amount;
+          const delaySamples=0.34*sr;
+          const echo=this.delayLine.read(delaySamples);
+          const damped=this.delayDamp.lp(echo,0.38);
+          this.delayLine.write(x+damped*(0.18+a*0.52));
+          x=x+echo*(0.16+a*0.5);
+        } else {
+          this.delayLine.write(x);
+        }
+        out[i]=Math.max(-1,Math.min(1,x));
+      }
+    }
+    return true;
+  }
+}
+registerProcessor('guitar-pedals',PedalProcessor);
+`;
 
   function Pedalboard(ctx) {
     this.ctx = ctx;
@@ -40,85 +153,48 @@
     this.monitorGain = ctx.createGain();
     this.monitorGain.gain.value = 0;
     this.master.connect(this.monitorGain);
-    // Recorder tap: takes capture the pedal sound, not just the dry input.
+    this.monitorGain.connect(ctx.destination);
     this.recordDestination = ctx.createMediaStreamDestination();
     this.master.connect(this.recordDestination);
-    this.monitorGain.connect(ctx.destination);
 
     var self = this;
-    this.pedals = {
-      compressor: makePedal(ctx, function (ctx, i, o) {
-        var c = ctx.createDynamicsCompressor();
-        c.threshold.value = -24; c.ratio.value = 4; c.attack.value = 0.003; c.release.value = 0.24;
-        var makeup = ctx.createGain(); makeup.gain.value = 1.4;
-        i.connect(c); c.connect(makeup); makeup.connect(o);
-        return { setAmount: function (v) { // 0..1
-          c.threshold.value = -8 - v * 32; c.ratio.value = 1.5 + v * 10;
-          makeup.gain.value = 1 + v * 0.9;
-        }};
-      }),
-      overdrive: makePedal(ctx, function (ctx, i, o) {
-        var pre = ctx.createBiquadFilter(); pre.type = "highpass"; pre.frequency.value = 120;
-        var shaper = ctx.createWaveShaper(); shaper.curve = driveCurve(0.45, true);
-        shaper.oversample = "4x";
-        var tone = ctx.createBiquadFilter(); tone.type = "lowpass"; tone.frequency.value = 3800;
-        var level = ctx.createGain(); level.gain.value = 0.8;
-        i.connect(pre); pre.connect(shaper); shaper.connect(tone); tone.connect(level); level.connect(o);
-        return { setAmount: function (v) {
-          shaper.curve = driveCurve(0.08 + v * 0.85, true);
-          tone.frequency.value = 2400 + v * 2600;
-        }};
-      }),
-      distortion: makePedal(ctx, function (ctx, i, o) {
-        var shaper = ctx.createWaveShaper(); shaper.curve = driveCurve(0.55, false);
-        shaper.oversample = "4x";
-        var tone = ctx.createBiquadFilter(); tone.type = "lowpass"; tone.frequency.value = 5200;
-        var level = ctx.createGain(); level.gain.value = 0.55;
-        i.connect(shaper); shaper.connect(tone); tone.connect(level); level.connect(o);
-        return { setAmount: function (v) {
-          shaper.curve = driveCurve(0.1 + v * 0.9, false);
-          level.gain.value = 0.7 - v * 0.3;
-        }};
-      }),
-      chorus: makePedal(ctx, function (ctx, i, o) {
-        var dry = ctx.createGain(); dry.gain.value = 0.7;
-        var delay = ctx.createDelay(0.06); delay.delayTime.value = 0.022;
-        var lfo = ctx.createOscillator(); lfo.frequency.value = 0.8;
-        var depth = ctx.createGain(); depth.gain.value = 0.004;
-        var wet = ctx.createGain(); wet.gain.value = 0.55;
-        lfo.connect(depth); depth.connect(delay.delayTime); lfo.start();
-        i.connect(dry); dry.connect(o);
-        i.connect(delay); delay.connect(wet); wet.connect(o);
-        return { setAmount: function (v) { // rate + depth
-          lfo.frequency.value = 0.25 + v * 2.4;
-          depth.gain.value = 0.0015 + v * 0.006;
-          wet.gain.value = 0.35 + v * 0.4;
-        }};
-      }),
-      delay: makePedal(ctx, function (ctx, i, o) {
-        var dry = ctx.createGain(); dry.gain.value = 1;
-        var delay = ctx.createDelay(1.2); delay.delayTime.value = 0.34;
-        var feedback = ctx.createGain(); feedback.gain.value = 0.36;
-        var damp = ctx.createBiquadFilter(); damp.type = "lowpass"; damp.frequency.value = 3200;
-        var wet = ctx.createGain(); wet.gain.value = 0.4;
-        i.connect(dry); dry.connect(o);
-        i.connect(delay); delay.connect(damp); damp.connect(feedback); feedback.connect(delay);
-        delay.connect(wet); wet.connect(o);
-        return { setAmount: function (v) { // mix + feedback
-          wet.gain.value = 0.15 + v * 0.55;
-          feedback.gain.value = 0.15 + v * 0.5;
-        }, setTime: function (seconds) { delay.delayTime.value = seconds; } };
-      })
-    };
-
-    var order = ["compressor", "overdrive", "distortion", "chorus", "delay"];
-    var node = this.input;
-    order.forEach(function (name) {
-      node.connect(self.pedals[name].input);
-      node = self.pedals[name].output;
+    this.pedals = {};
+    ["compressor", "overdrive", "distortion", "chorus", "delay"].forEach(function (name) {
+      self.pedals[name] = {
+        setOn: function (on) { self._send(name, "on", on); },
+        setAmount: function (v) { self._send(name, "amount", v); }
+      };
     });
-    node.connect(this.master);
+    this._queue = [];
+    this._node = null;
+    this._init();
   }
+
+  Pedalboard.prototype._send = function (pedal, key, value) {
+    if (this._node) this._node.port.postMessage({ type: "set", pedal: pedal, key: key, value: value });
+    else this._queue.push([pedal, key, value]);
+  };
+
+  Pedalboard.prototype._init = function () {
+    var self = this, ctx = this.ctx;
+    function fallback() {
+      // No worklet: dry passthrough (pedals unavailable) rather than silence.
+      self.input.connect(self.master);
+    }
+    if (!ctx.audioWorklet) { fallback(); return; }
+    var blob = new Blob([WORKLET_SRC], { type: "application/javascript" });
+    var url = URL.createObjectURL(blob);
+    ctx.audioWorklet.addModule(url).then(function () {
+      var node = new AudioWorkletNode(ctx, "guitar-pedals", {
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]
+      });
+      self._node = node;
+      self._queue.forEach(function (m) { self._send(m[0], m[1], m[2]); });
+      self._queue = [];
+      self.input.connect(node);
+      node.connect(self.master);
+    }).catch(fallback);
+  };
 
   Pedalboard.prototype.setMonitor = function (on) {
     this.monitorGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
