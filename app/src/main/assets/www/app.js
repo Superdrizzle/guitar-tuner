@@ -3,7 +3,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var ctx = null, stream = null, analyser = null, raf = null;
   var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
-  var smoothed = 0, tunerPaused = false, board = null, monitorOn = false;
+  var smoothed = 0, tunerPaused = false, tunerEnabled = true, board = null, monitorOn = false;
 
   // Tuning menu + string buttons + reference tones
   var currentStrings = Pitch.STRINGS;
@@ -107,7 +107,7 @@
   var buf = new Float32Array(4096);
   function loop() {
     raf = requestAnimationFrame(loop);
-    if (!analyser || tunerPaused) return;
+    if (!analyser || tunerPaused || !tunerEnabled) return;
     analyser.getFloatTimeDomainData(buf);
     var result = Pitch.detectPitch(buf, ctx.sampleRate);
     if (!result || result.clarity < 0.6) return;
@@ -215,6 +215,34 @@
     if (board) board.setMaster(this.value / 100);
   });
 
+  // Tuner on/off button
+  function showTunerOff() {
+    $("noteName").textContent = "—";
+    $("noteName").className = "note";
+    $("freq").textContent = "Tuner off";
+    $("cents").textContent = "";
+    $("inTune").textContent = "Tap Tuner on to resume";
+    $("inTune").className = "inTune";
+    $("needle").style.left = "calc(50% - 4px)";
+    $("needle").className = "";
+    Array.prototype.forEach.call($("strings").children, function (b) { b.className = ""; });
+  }
+  $("tunerToggle").addEventListener("click", function () {
+    tunerEnabled = !tunerEnabled;
+    this.textContent = tunerEnabled ? "🎯 Tuner on" : "🎯 Tuner off";
+    this.setAttribute("aria-pressed", tunerEnabled ? "true" : "false");
+    smoothed = 0;
+    if (tunerEnabled) {
+      $("freq").textContent = "0.0 Hz";
+      $("cents").textContent = "0 cents";
+      $("inTune").textContent = "Play a string…";
+      setStatus("🎯 Tuner on");
+    } else {
+      showTunerOff();
+      setStatus("🎯 Tuner off — pedals and recorder still work");
+    }
+  });
+
   // Recorder
   $("recordBtn").addEventListener("click", function () {
     if (recorder && recorder.state === "recording") { recorder.stop(); return; }
@@ -248,6 +276,7 @@
   function saveTake() {
     clearInterval(recTimer);
     tunerPaused = false;
+    if (!tunerEnabled) showTunerOff();
     $("noteName").textContent = "—";
     $("freq").textContent = "0.0 Hz";
     $("cents").textContent = "0 cents";
