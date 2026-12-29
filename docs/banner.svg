@@ -15,6 +15,6 @@
   </g>
   <circle cx="245" cy="87" r="7" fill="#FFB054"/>
   <text x="480" y="165" font-family="sans-serif" font-size="82" font-weight="bold" fill="#F5F5F8">Guitar Tuner</text>
-  <text x="483" y="225" font-family="sans-serif" font-size="40" font-weight="bold" fill="#FFB054">Tune. Record. Stomp.</text>
+  <text x="483" y="225" font-family="sans-serif" font-size="40" font-weight="bold" fill="#FFB054">Plug in. Tune up. Play loud.</text>
   <text x="483" y="282" font-family="sans-serif" font-size="30" fill="#C8CBD2">Open-source tuner, recorder &amp; pedalboard for Android</text>
 </svg>

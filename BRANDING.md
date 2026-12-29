@@ -1,6 +1,6 @@
 # Guitar Tuner — Branding
 
-**Tagline:** Tune. Record. Stomp.
+**Tagline:** Plug in. Tune up. Play loud.
 **One-liner:** Open-source tuner, recorder & pedalboard for Android — digital input or microphone.
 
 ## Logo
@@ -17,7 +17,7 @@ Guitar pick outline holding a tuner gauge (needle dead-center, amber tip) over s
 Geometric/humanist sans (Inter in-app feel; DejaVu Sans in generated assets). Headlines bold, tight. String labels always `E A D G B e` — no octave numbers.
 
 ## Voice
-Short, confident, musician-first. "Tune. Record. Stomp." Features named plainly: Compressor, Overdrive, Distortion, Chorus, Delay.
+Short, confident, musician-first. "Plug in. Tune up. Play loud." Features named plainly: Compressor, Overdrive, Distortion, Chorus, Delay.
 
 ## Usage
 - Icon on dark/grey only; never recolor the amber accent.
