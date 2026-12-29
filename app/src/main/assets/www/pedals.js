@@ -41,7 +41,7 @@ class PedalProcessor extends AudioWorkletProcessor {
     super();
     const sr=sampleRate;
     this.state={compressor:{on:false,amount:.45},overdrive:{on:false,amount:.45},
-      distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45},gate:{on:false,amount:.4},cab:{on:false,amount:.6}};
+      distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45},gate:{on:false,amount:.4},cab:{on:false,amount:.6},harmonizer:{on:false,amount:.71},reverb:{on:false,amount:.5},fuzz:{on:false,amount:.6},synth:{on:false,amount:.5}};
     this.port.onmessage=(e)=>{
       const m=e.data;
       if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;}
@@ -64,6 +64,18 @@ class PedalProcessor extends AudioWorkletProcessor {
     this.cabLP=new Biquad(); this.cabLP.set('lowpass',5200,0.9,sr);
     this.cabLP2=new Biquad(); this.cabLP2.set('lowpass',3800,0.7,sr);
     this.cabThump=new OnePole(); this.cabAir=new OnePole();
+    // harmonizer: dual crossfading pitch-shift delay lines
+    this.harmLine=new DelayLine(Math.ceil(sr*0.12)); this.harmPhase=0;
+    // reverb: Schroeder combs + allpass
+    this.combs=[1557,1617,1491,1422,1277,1356].map(n=>({buf:new Float32Array(Math.ceil(n*sr/44100)),pos:0,lp:0}));
+    this.allpasses=[556,441].map(n=>({buf:new Float32Array(Math.ceil(n*sr/44100)),pos:0}));
+    // fuzz
+    this.fuzzPre=new Biquad(); this.fuzzPre.set('highpass',120,0.7,sr*4);
+    this.fuzzPost=new Biquad(); this.fuzzPost.set('lowpass',3200,0.7,sr*4);
+    this.fuzzAA=new OnePole();
+    // synth: zero-crossing pitch track -> oscillator
+    this.synthPhase=0; this.synthFreq=110; this.synthEnv=0;
+    this.lastSign=1; this.sinceCross=0; this.synthLP=new OnePole();
     // delay
     this.delayLine=new DelayLine(Math.ceil(sr*1.5));
     this.delayDamp=new OnePole();
@@ -124,6 +136,43 @@ class PedalProcessor extends AudioWorkletProcessor {
           x=this.oversampled(x,this.distPre,this.distPost,this.distAA,
             (v)=>{const y=g*v; return y>1?1-(1/(1+y-1))*0.18 : y<-1?-1+(1/(1-y-1))*0.18 : y;})*(0.85-a*0.3);
         }
+        // --- fuzz: saturated square-ish clipping, oversampled
+        if(s.fuzz.on){
+          const a=s.fuzz.amount, g=8+a*60;
+          x=this.oversampled(x,this.fuzzPre,this.fuzzPost,this.fuzzAA,
+            (v)=>{const y=Math.tanh(g*v);return Math.sign(y)*Math.pow(Math.abs(y),0.55);})*(0.75-a*0.25);
+        }
+        // --- harmonizer: amount = interval -12..+12 semitones (71 ~ +5, 79 ~ +7)
+        if(s.harmonizer.on){
+          const semis=Math.round(s.harmonizer.amount*24-12);
+          const ratio=Math.pow(2,semis/12);
+          const win=0.09*sr;
+          this.harmLine.write(x);
+          this.harmPhase+=(1-ratio)/win; if(this.harmPhase>=1)this.harmPhase-=1;
+          if(this.harmPhase<0)this.harmPhase+=1;
+          const p1=this.harmPhase, p2=(this.harmPhase+0.5)%1;
+          const g1=Math.sin(Math.PI*p1), g2=Math.sin(Math.PI*p2);
+          const wet=this.harmLine.read(64+p1*win)*g1+this.harmLine.read(64+p2*win)*g2;
+          x=x*0.75+wet*0.65;
+        } else this.harmLine.write(x);
+        // --- synthesizer: pitch-tracked saw/square blended under guitar
+        if(s.synth.on){
+          const a=s.synth.amount;
+          const sign=x>=0?1:-1; this.sinceCross++;
+          if(sign!==this.lastSign&&this.sinceCross>sr/900){
+            const period=this.sinceCross*2;
+            if(period>sr/900&&period<sr/55){
+              const f=sr/period;
+              this.synthFreq+=(f-this.synthFreq)*0.35;}
+            this.sinceCross=0;}
+          this.lastSign=sign;
+          this.synthEnv+= (Math.min(1,Math.abs(x)*7)-this.synthEnv)*0.004;
+          this.synthPhase+=this.synthFreq/sr; if(this.synthPhase>=1)this.synthPhase-=1;
+          const saw=this.synthPhase*2-1;
+          const sub=Math.sin(2*Math.PI*this.synthPhase*0.5);
+          const osc=this.synthLP.lp(saw*0.7+sub*0.6,0.12+a*0.25);
+          x=x*(1-a*0.55)+osc*this.synthEnv*(0.25+a*0.75);
+        }
         // --- CE-2 chorus: triangle LFO + bucket-brigade smoothing
         if(s.chorus.on){
           const a=s.chorus.amount;
@@ -150,6 +199,22 @@ class PedalProcessor extends AudioWorkletProcessor {
           x=x+echo*(0.16+a*0.5);
         } else {
           this.delayLine.write(x);
+        }
+        // --- reverb: Schroeder comb/allpass network
+        if(s.reverb.on){
+          const a=s.reverb.amount, fb=0.72+a*0.22;
+          let wet=0;
+          for(const c of this.combs){
+            const y=c.buf[c.pos];
+            c.lp+=0.28*(y-c.lp);
+            c.buf[c.pos]=x+c.lp*fb;
+            c.pos=(c.pos+1)%c.buf.length; wet+=y;}
+          wet/=this.combs.length;
+          for(const ap of this.allpasses){
+            const y=ap.buf[ap.pos];
+            const v=wet+y*0.5; ap.buf[ap.pos]=v; ap.pos=(ap.pos+1)%ap.buf.length;
+            wet=y-v*0.5;}
+          x=x*(1-a*0.45)+wet*(0.3+a*1.1);
         }
         // --- cab sim: speaker rolloff + thump + presence (end of chain)
         if(s.cab.on){
@@ -184,7 +249,7 @@ registerProcessor('guitar-pedals',PedalProcessor);
 
     var self = this;
     this.pedals = {};
-    ["gate", "compressor", "overdrive", "distortion", "chorus", "delay", "cab"].forEach(function (name) {
+    ["gate", "compressor", "overdrive", "distortion", "fuzz", "harmonizer", "synth", "chorus", "delay", "reverb", "cab"].forEach(function (name) {
       self.pedals[name] = {
         setOn: function (on) { self._send(name, "on", on); },
         setAmount: function (v) { self._send(name, "amount", v); }
