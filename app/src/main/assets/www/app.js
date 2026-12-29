@@ -136,35 +136,73 @@
     });
   }
 
-  // Pedalboard UI
+  // Pedalboard UI: icon row to switch pedals, one panel at a time.
+  var PEDAL_ICONS = {
+    compressor: '<svg viewBox="0 0 48 48"><path d="M6 24h4M13 14v20M19 19v10M25 10v28M31 19v10M37 14v20M42 24h2"/><path d="M11 6l4 5M37 6l-4 5M11 42l4-5M37 42l-4-5"/></svg>',
+    overdrive: '<svg viewBox="0 0 48 48"><path d="M26 4c2 8-6 11-6 19a8 8 0 0 0 16 0c0-4-2-6-4-9 5 2 8 7 8 13a14 14 0 0 1-28 0C12 16 22 12 26 4z"/></svg>',
+    distortion: '<svg viewBox="0 0 48 48"><path d="M27 3 10 28h11l-4 17L36 19H24z"/></svg>',
+    chorus: '<svg viewBox="0 0 48 48"><path d="M4 16c5-7 10-7 15 0s10 7 15 0 7-5 10-2"/><path d="M4 27c5-7 10-7 15 0s10 7 15 0 7-5 10-2" opacity=".65"/><path d="M4 38c5-7 10-7 15 0s10 7 15 0 7-5 10-2" opacity=".35"/></svg>',
+    delay: '<svg viewBox="0 0 48 48"><circle cx="10" cy="24" r="5"/><circle cx="24" cy="24" r="4" opacity=".7"/><circle cx="36" cy="24" r="3" opacity=".45"/><circle cx="44" cy="24" r="2" opacity=".25"/></svg>'
+  };
   var PEDAL_DEFS = [
-    ["compressor", "Compressor", 45], ["overdrive", "Overdrive", 45],
-    ["distortion", "Distortion", 55], ["chorus", "Chorus", 45], ["delay", "Delay", 45]
+    ["compressor", "Compressor", 45, "Evens out pick attack, adds sustain"],
+    ["overdrive", "Overdrive", 45, "Warm, soft clipping — tube-style grit"],
+    ["distortion", "Distortion", 55, "Hard clipping — heavy crunch"],
+    ["chorus", "Chorus", 45, "Detuned shimmer, thicker clean tone"],
+    ["delay", "Delay", 45, "Echo repeats that fade out"]
   ];
+  var pedalState = {}, selectedPedal = 0;
+  PEDAL_DEFS.forEach(function (d) { pedalState[d[0]] = { on: false, amount: d[2] }; });
+
   function buildPedalUI() {
-    var list = $("pedalList");
-    list.innerHTML = "";
-    PEDAL_DEFS.forEach(function (def) {
-      var key = def[0], pedal = board.pedals[key];
-      var row = document.createElement("div"); row.className = "pedal";
-      var name = document.createElement("span"); name.className = "name"; name.textContent = def[1];
-      var slider = document.createElement("input");
-      slider.type = "range"; slider.min = 0; slider.max = 100; slider.value = def[2];
-      slider.setAttribute("aria-label", def[1] + " amount");
-      pedal.setAmount(def[2] / 100);
-      slider.addEventListener("input", function () { pedal.setAmount(this.value / 100); });
+    var icons = $("pedalIcons");
+    icons.innerHTML = "";
+    PEDAL_DEFS.forEach(function (def, i) {
       var btn = document.createElement("button");
-      btn.type = "button"; btn.textContent = "Off";
-      btn.addEventListener("click", function () {
-        var on = btn.textContent !== "On";
-        btn.textContent = on ? "On" : "Off";
-        btn.className = on ? "on" : "";
-        pedal.setOn(on);
-      });
-      row.appendChild(name); row.appendChild(slider); row.appendChild(btn);
-      list.appendChild(row);
+      btn.type = "button"; btn.className = "pedalIcon";
+      btn.innerHTML = '<span class="dot"></span>' + PEDAL_ICONS[def[0]] + "<span>" + def[1] + "</span>";
+      btn.setAttribute("aria-label", "Select " + def[1]);
+      btn.addEventListener("click", function () { selectedPedal = i; renderPedalPanel(); });
+      icons.appendChild(btn);
     });
+    renderPedalPanel();
     board.setMaster($("masterVol").value / 100);
+  }
+
+  function renderPedalPanel() {
+    var def = PEDAL_DEFS[selectedPedal], key = def[0];
+    var state = pedalState[key], pedal = board.pedals[key];
+    Array.prototype.forEach.call($("pedalIcons").children, function (btn, i) {
+      btn.classList.toggle("selected", i === selectedPedal);
+      btn.classList.toggle("enabled", pedalState[PEDAL_DEFS[i][0]].on);
+    });
+    var panel = $("pedalPanel");
+    panel.className = "pedalPanel";
+    panel.innerHTML =
+      '<div class="bigIcon">' + PEDAL_ICONS[key] + "</div>" +
+      "<h3>" + def[1] + "</h3>" +
+      '<p class="desc">' + def[3] + "</p>" +
+      '<input type="range" min="0" max="100" value="' + state.amount + '" aria-label="' + def[1] + ' amount">' +
+      '<br><button type="button" class="footswitch' + (state.on ? " on" : "") + '">' +
+        (state.on ? "● On" : "○ Off") + "</button>" +
+      '<div class="pedalNav"><button type="button" data-nav="-1">‹ Prev</button>' +
+      '<button type="button" data-nav="1">Next ›</button></div>';
+    pedal.setAmount(state.amount / 100);
+    panel.querySelector("input").addEventListener("input", function () {
+      state.amount = +this.value;
+      pedal.setAmount(state.amount / 100);
+    });
+    panel.querySelector(".footswitch").addEventListener("click", function () {
+      state.on = !state.on;
+      pedal.setOn(state.on);
+      renderPedalPanel();
+    });
+    Array.prototype.forEach.call(panel.querySelectorAll("[data-nav]"), function (btn) {
+      btn.addEventListener("click", function () {
+        selectedPedal = (selectedPedal + (+btn.getAttribute("data-nav")) + PEDAL_DEFS.length) % PEDAL_DEFS.length;
+        renderPedalPanel();
+      });
+    });
   }
   $("monitorBtn").addEventListener("click", function () {
     ensureCtx();
@@ -233,7 +271,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION = "0.2.0";
+  var APP_VERSION = "0.2.1";
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
