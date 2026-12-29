@@ -44,6 +44,18 @@
   <p class="hint">Records from the selected input. Takes stay on this device; download to keep one.</p>
 </section>
 
+
+<section class="card" id="pedalCard">
+  <h2>🎛 Pedals</h2>
+  <p class="hint">Simulated pedals for digital input. Use headphones — monitor through speakers will feed back, especially on microphone.</p>
+  <div class="row">
+    <button id="monitorBtn" class="primary" type="button">🔇 Monitor off</button>
+  </div>
+  <div id="pedalList"></div>
+  <label for="masterVol" class="tuningLabel">Master volume</label>
+  <input id="masterVol" type="range" min="0" max="100" value="80">
+</section>
+
 <section class="card" id="updateCard">
   <h2>⬆ Updates</h2>
   <p id="updateStatus" class="hint">Checking for updates…</p>
@@ -53,6 +65,7 @@
 
 <footer>Open source · MIT · buymeacoffee.com/Superdrizzle</footer>
 <script src="pitch.js"></script>
+<script src="pedals.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

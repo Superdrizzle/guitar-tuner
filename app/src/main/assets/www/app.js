@@ -3,7 +3,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var ctx = null, stream = null, analyser = null, raf = null;
   var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
-  var smoothed = 0, tunerPaused = false;
+  var smoothed = 0, tunerPaused = false, board = null, monitorOn = false;
 
   // Tuning menu + string buttons + reference tones
   var currentStrings = Pitch.STRINGS;
@@ -85,6 +85,8 @@
       return;
     }
     var source = ctx.createMediaStreamSource(stream);
+    if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
+    source.connect(board.input);
     analyser = ctx.createAnalyser();
     analyser.fftSize = 4096;
     source.connect(analyser);
@@ -134,12 +136,53 @@
     });
   }
 
+  // Pedalboard UI
+  var PEDAL_DEFS = [
+    ["compressor", "Compressor", 45], ["overdrive", "Overdrive", 45],
+    ["distortion", "Distortion", 55], ["chorus", "Chorus", 45], ["delay", "Delay", 45]
+  ];
+  function buildPedalUI() {
+    var list = $("pedalList");
+    list.innerHTML = "";
+    PEDAL_DEFS.forEach(function (def) {
+      var key = def[0], pedal = board.pedals[key];
+      var row = document.createElement("div"); row.className = "pedal";
+      var name = document.createElement("span"); name.className = "name"; name.textContent = def[1];
+      var slider = document.createElement("input");
+      slider.type = "range"; slider.min = 0; slider.max = 100; slider.value = def[2];
+      slider.setAttribute("aria-label", def[1] + " amount");
+      pedal.setAmount(def[2] / 100);
+      slider.addEventListener("input", function () { pedal.setAmount(this.value / 100); });
+      var btn = document.createElement("button");
+      btn.type = "button"; btn.textContent = "Off";
+      btn.addEventListener("click", function () {
+        var on = btn.textContent !== "On";
+        btn.textContent = on ? "On" : "Off";
+        btn.className = on ? "on" : "";
+        pedal.setOn(on);
+      });
+      row.appendChild(name); row.appendChild(slider); row.appendChild(btn);
+      list.appendChild(row);
+    });
+    board.setMaster($("masterVol").value / 100);
+  }
+  $("monitorBtn").addEventListener("click", function () {
+    ensureCtx();
+    if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
+    monitorOn = !monitorOn;
+    board.setMonitor(monitorOn);
+    this.textContent = monitorOn ? "🔊 Monitor on" : "🔇 Monitor off";
+  });
+  $("masterVol").addEventListener("input", function () {
+    if (board) board.setMaster(this.value / 100);
+  });
+
   // Recorder
   $("recordBtn").addEventListener("click", function () {
     if (recorder && recorder.state === "recording") { recorder.stop(); return; }
     if (!stream) return;
     chunks = [];
-    recorder = new MediaRecorder(stream);
+    recorder = new MediaRecorder(board ? board.recordDestination.stream : stream);
     recorder.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
     recorder.onstop = saveTake;
     recorder.start();
@@ -190,7 +233,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION = "0.1.6";
+  var APP_VERSION = "0.2.0";
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
