@@ -14,7 +14,7 @@ sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<ma
 "$BT/aapt2" compile --dir app/src/main/res -o "$WORK/compiled/res.zip"
 "$BT/aapt2" link -o "$WORK/base.apk" -I "$AJ" --manifest "$WORK/AndroidManifest.xml" \
   -A app/src/main/assets "$WORK/compiled/res.zip" \
-  --min-sdk-version 26 --target-sdk-version 35 --version-code 15 --version-name "$VERSION"
+  --min-sdk-version 26 --target-sdk-version 35 --version-code 16 --version-name "$VERSION"
 javac -encoding UTF-8 -source 17 -target 17 -cp "$AJ" -d "$WORK/classes" $(find app/src/main/java -name "*.java")
 "$BT/d8" --lib "$AJ" --min-api 26 --output "$WORK/dex" $(find "$WORK/classes" -name "*.class")
 cp "$WORK/dex/classes.dex" "$WORK/classes.dex"
