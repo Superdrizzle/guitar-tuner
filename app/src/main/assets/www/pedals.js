@@ -44,7 +44,7 @@ class PedalProcessor extends AudioWorkletProcessor {
       distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45},gate:{on:false,amount:.4},cab:{on:false,amount:.6},harmonizer:{on:false,amount:.71},reverb:{on:false,amount:.5},fuzz:{on:false,amount:.6},synth:{on:false,amount:.5}};
     this.port.onmessage=(e)=>{
       const m=e.data;
-      if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;}
+      if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;if(m.pedal==='cab'&&m.key==='type')this.setCab(m.value);}
     };
     // compressor
     this.compEnv=0; this.compGain=1;
@@ -79,6 +79,17 @@ class PedalProcessor extends AudioWorkletProcessor {
     // delay
     this.delayLine=new DelayLine(Math.ceil(sr*1.5));
     this.delayDamp=new OnePole();
+  }
+  setCab(type){
+    const sr=sampleRate;
+    const v={twin:{hp:75,lp:6400,lp2:4600,thump:0.5,air:0.6},
+             ac30:{hp:95,lp:5800,lp2:4200,thump:0.35,air:0.9},
+             greenback:{hp:85,lp:4600,lp2:3400,thump:1.0,air:0.25}}[type]
+      ||{hp:85,lp:5200,lp2:3800,thump:0.9,air:0.35};
+    this.cabHP.set('highpass',v.hp,0.8,sr);
+    this.cabLP.set('lowpass',v.lp,0.9,sr);
+    this.cabLP2.set('lowpass',v.lp2,0.7,sr);
+    this.cabVoice=v;
   }
   oversampled(x,pre,post,aa,shape){
     // 4x: zero-stuff + shape each sub-sample, anti-alias one-pole, decimate
@@ -223,7 +234,7 @@ class PedalProcessor extends AudioWorkletProcessor {
           y=this.cabLP.tick(y); y=this.cabLP2.tick(y);
           const thump=this.cabThump.lp(y,0.012);
           const air=y-this.cabAir.lp(y,0.45);
-          y=y*(1-a*0.25)+thump*a*0.9+air*a*0.35;
+          const cv=this.cabVoice||{thump:0.9,air:0.35};y=y*(1-a*0.25)+thump*a*cv.thump+air*a*cv.air;
           x=x*(1-a)+y*a*1.25;
         }
         out[i]=Math.max(-1,Math.min(1,x));
@@ -252,7 +263,8 @@ registerProcessor('guitar-pedals',PedalProcessor);
     ["gate", "compressor", "overdrive", "distortion", "fuzz", "harmonizer", "synth", "chorus", "delay", "reverb", "cab"].forEach(function (name) {
       self.pedals[name] = {
         setOn: function (on) { self._send(name, "on", on); },
-        setAmount: function (v) { self._send(name, "amount", v); }
+        setAmount: function (v) { self._send(name, "amount", v); },
+        setType: function (v) { self._send(name, "type", v); }
       };
     });
     this._queue = [];

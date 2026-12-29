@@ -312,7 +312,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.6.0';
+  var APP_VERSION='0.7.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -395,6 +395,60 @@
       metro.bpm=Math.max(40,Math.min(220,Math.round(60000/avg)));
       $("metroBpm").value=metro.bpm;
       $("metroBpmLabel").textContent=metro.bpm+" BPM";}});
+
+  /* Tablet: left rail, all-11 pedal grid, swipe to cabinets */
+  function buildPedalGrid(){
+    var grid=$("pedalGrid");if(!grid||grid.children.length)return;
+    PEDAL_DEFS.forEach(function(def){
+      var key=def[0],state=pedalState[key];
+      var card=document.createElement("div");
+      card.className="gridPedal";card.id="grid-"+key;
+      card.innerHTML=PEDAL_ICONS[key]+"<h3>"+def[1]+"</h3><p>"+def[3]+"</p>"
+        +'<button type="button" class="primary">Off</button>'
+        +'<input type="range" min="0" max="100" value="'+state.amount+'">';
+      var btn=card.querySelector("button"),slider=card.querySelector("input");
+      btn.addEventListener("click",function(){
+        if(!board){board=new Pedalboard(ctx);buildPedalUI();}
+        state.on=!state.on;board.pedals[key].setOn(state.on);
+        btn.textContent=state.on?"On":"Off";
+        card.classList.toggle("on",state.on);renderPedalPanel();});
+      slider.addEventListener("input",function(){
+        state.amount=+slider.value;
+        if(board)board.pedals[key].setAmount(state.amount/100);});
+      grid.appendChild(card);});}
+  buildPedalGrid();
+  document.querySelectorAll("#rail button").forEach(function(btn){
+    btn.addEventListener("click",function(){
+      var target=btn.getAttribute("data-rail");
+      if(target==="cabs"){document.body.classList.toggle("cabs");return;}
+      document.body.classList.remove("cabs");
+      var card=target==="tuner"?document.querySelector(".tuner")
+        :target==="recorder"?$("recorderCard"):$(target);
+      var was=card.classList.contains("rail-show");
+      document.querySelectorAll(".rail-show").forEach(function(c){c.classList.remove("rail-show");});
+      document.body.classList.toggle("rail-open",!was);
+      if(!was)card.classList.add("rail-show");
+      document.querySelectorAll("#rail button").forEach(function(b){
+        b.classList.toggle("active",b===btn&&!was);});});});
+  var touchX=null;
+  document.addEventListener("touchstart",function(e){touchX=e.touches[0].clientX;},{passive:true});
+  document.addEventListener("touchend",function(e){
+    if(touchX===null||window.innerWidth<900)return;
+    var dx=e.changedTouches[0].clientX-touchX;touchX=null;
+    if(dx<-70)document.body.classList.add("cabs");
+    if(dx>70)document.body.classList.remove("cabs");},{passive:true});
+  document.querySelectorAll(".cabCard").forEach(function(card){
+    card.addEventListener("click",function(){
+      if(!ctx)ensureCtx();
+      if(!board){board=new Pedalboard(ctx);buildPedalUI();}
+      document.querySelectorAll(".cabCard").forEach(function(c){
+        c.classList.toggle("selected",c===card);});
+      pedalState.cab.on=true;
+      board.pedals.cab.setType(card.getAttribute("data-cab"));
+      board.pedals.cab.setOn(true);
+      var g=$("grid-cab");
+      if(g){g.classList.add("on");g.querySelector("button").textContent="On";}
+      setStatus("🔊 Cabinet loaded: "+card.querySelector("h3").textContent);});});
 
 })();
 

@@ -7,6 +7,13 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<nav id="rail">
+  <button data-rail="tuner" title="Tuner">🎯</button>
+  <button data-rail="metroCard" title="Metronome">🕰</button>
+  <button data-rail="inputCard" title="Input">🎚</button>
+  <button data-rail="recorder" title="Recorder">⏺</button>
+  <button data-rail="cabs" title="Cabinets">🔊</button>
+</nav>
 <header>
   <h1>🎸 Guitar Tuner</h1>
   <p class="sub">Tuner · Recorder · digital input &amp; microphone</p>
@@ -37,7 +44,7 @@
   <p class="hint">Tap a string for its reference tone.</p>
 </section>
 
-<section class="card">
+<section class="card" id="recorderCard">
   <h2>⏺ Recorder</h2>
   <div class="row">
     <button id="recordBtn" class="primary" type="button" disabled>● Record</button>
@@ -55,11 +62,23 @@
     <button id="monitorBtn" class="primary" type="button">🔇 Monitor off</button>
   </div>
   <div id="pedalIcons" class="pedalIcons"></div>
-  <div id="pedalPanel"></div>
+  <div id="pedalPanel"></div><div id="pedalGrid"></div>
   <label for="masterVol" class="tuningLabel">Master volume</label>
   <input id="masterVol" type="range" min="0" max="100" value="80">
 </section>
 
+<section class="card" id="cabPage">
+  <h2>🔊 Cabinets — swipe right to go back</h2>
+  <p class="hint">The 3 classic cabs for Strat &amp; alternative. Tap to load (turns Cab Sim on).</p>
+  <div class="cabGrid">
+    <div class="cabCard" data-cab="twin"><div class="grille"></div>
+      <h3>Fender Twin 2×12</h3><p>Open-back American clean — glassy Strat sparkle, scooped mids, springy low end. The surf / indie clean cab.</p></div>
+    <div class="cabCard" data-cab="ac30"><div class="grille"></div>
+      <h3>Vox AC30 2×12</h3><p>Alnico Blue chime — bright upper mids, jangly breakup. The British alternative / Britpop cab.</p></div>
+    <div class="cabCard" data-cab="greenback"><div class="grille"></div>
+      <h3>Marshall 4×12 Greenback</h3><p>Closed-back punch — warm mids, rolled-off top, thump. The alt-rock crunch cab.</p></div>
+  </div>
+</section>
 <section class="card" id="metroCard">
   <h2>🕰 Metronome — practice</h2>
   <div class="row" style="align-items:center;gap:10px">
