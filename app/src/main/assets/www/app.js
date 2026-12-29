@@ -89,14 +89,13 @@
     analyser.fftSize = 4096;
     source.connect(analyser);
     $("recordBtn").disabled = false;
-    $("startBtn").textContent = "↻ Switch to selected input";
     var track = stream.getAudioTracks()[0];
     setStatus("Listening: " + (track && track.label ? track.label : "microphone"));
     refreshInputs();
     cancelAnimationFrame(raf);
     loop();
   }
-  $("startBtn").addEventListener("click", start);
+  $("inputSelect").addEventListener("change", start);
 
   function stopStream() {
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -191,7 +190,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION = "0.1.5";
+  var APP_VERSION = "0.1.6";
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
