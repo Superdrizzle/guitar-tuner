@@ -3,7 +3,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var ctx = null, stream = null, analyser = null, raf = null;
   var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
-  var smoothed = 0;
+  var smoothed = 0, tunerPaused = false;
 
   // String buttons + reference tones
   Pitch.STRINGS.forEach(function (s) {
@@ -90,7 +90,7 @@
   var buf = new Float32Array(4096);
   function loop() {
     raf = requestAnimationFrame(loop);
-    if (!analyser) return;
+    if (!analyser || tunerPaused) return;
     analyser.getFloatTimeDomainData(buf);
     var result = Pitch.detectPitch(buf, ctx.sampleRate);
     if (!result || result.clarity < 0.6) return;
@@ -128,6 +128,19 @@
     recorder.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
     recorder.onstop = saveTake;
     recorder.start();
+    // Tuner off while recording: stop pitch detection/rendering so the
+    // needle doesn't chase the take and the mic path stays clean.
+    tunerPaused = true;
+    smoothed = 0;
+    $("noteName").textContent = "⏺";
+    $("noteName").className = "note";
+    $("freq").textContent = "Recording…";
+    $("cents").textContent = "tuner off";
+    $("inTune").textContent = "Tuner paused while recording";
+    $("inTune").className = "inTune";
+    $("needle").style.left = "calc(50% - 4px)";
+    $("needle").className = "";
+    Array.prototype.forEach.call($("strings").children, function (b) { b.className = ""; });
     recStart = Date.now();
     $("recordBtn").textContent = "■ Stop";
     recTimer = setInterval(function () {
@@ -138,6 +151,11 @@
 
   function saveTake() {
     clearInterval(recTimer);
+    tunerPaused = false;
+    $("noteName").textContent = "—";
+    $("freq").textContent = "0.0 Hz";
+    $("cents").textContent = "0 cents";
+    $("inTune").textContent = "Play a string…";
     $("recordBtn").textContent = "● Record";
     $("recTime").textContent = "0:00";
     var type = recorder.mimeType || "audio/webm";
