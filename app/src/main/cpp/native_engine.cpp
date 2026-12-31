@@ -1,4 +1,4 @@
-// AAudio low-latency engine (v0.15.0). Output stream data callback
+// AAudio low-latency engine (v0.15.1). Output stream data callback
 // pulls from the input stream (Oboe-style duplex), runs gt::Engine
 // DSP, writes mono->stereo. LOW_LATENCY performance mode, exclusive
 // sharing first with shared fallback, buffer = burst * (2/4/8).
@@ -6,9 +6,12 @@
 // passes its AudioDeviceInfo id; 0 = system default. If opening
 // with that id fails, retries default — input 1 must keep working.
 #include <aaudio/AAudio.h>
+#include <android/api-level.h>
 #include <android/log.h>
+#include <dlfcn.h>
 #include <jni.h>
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <vector>
@@ -53,6 +56,40 @@ void errorCb(AAudioStream*, void*, aaudio_result_t error) {
   if (error == AAUDIO_ERROR_DISCONNECTED) gRunning.store(false);
 }
 
+// AAudioStreamBuilder_setInputPreset/setUsage/setContentType were
+// added in API 28, but minSdk is 26, so they cannot be called (or
+// even declared) at compile time. Resolve them at runtime instead:
+// on API 28+ devices they still apply; on API 26/27 the builder
+// defaults are used. Enum values are the stable AAudio constants
+// (AAUDIO_INPUT_PRESET_UNPROCESSED=9, AAUDIO_USAGE_GAME=14,
+// AAUDIO_CONTENT_TYPE_MUSIC=2), passed as int32_t (the enum ABI).
+typedef void (*BuilderSetIntFn)(AAudioStreamBuilder*, int32_t);
+
+BuilderSetIntFn resolveBuilderSetter(const char* name) {
+  if (android_get_device_api_level() < 28) return nullptr;
+  static void* lib = dlopen("libaaudio.so", RTLD_NOW);
+  if (!lib) return nullptr;
+  return reinterpret_cast<BuilderSetIntFn>(dlsym(lib, name));
+}
+
+void setInputPresetUnprocessed(AAudioStreamBuilder* b) {
+  static BuilderSetIntFn fn =
+      resolveBuilderSetter("AAudioStreamBuilder_setInputPreset");
+  if (fn) fn(b, 9);  // AAUDIO_INPUT_PRESET_UNPROCESSED
+}
+
+void setUsageGame(AAudioStreamBuilder* b) {
+  static BuilderSetIntFn fn =
+      resolveBuilderSetter("AAudioStreamBuilder_setUsage");
+  if (fn) fn(b, 14);  // AAUDIO_USAGE_GAME
+}
+
+void setContentTypeMusic(AAudioStreamBuilder* b) {
+  static BuilderSetIntFn fn =
+      resolveBuilderSetter("AAudioStreamBuilder_setContentType");
+  if (fn) fn(b, 2);  // AAUDIO_CONTENT_TYPE_MUSIC
+}
+
 AAudioStream* openStream(bool input, int deviceId, int sampleRate,
                          int bufferMult, bool exclusive) {
   AAudioStreamBuilder* b = nullptr;
@@ -61,15 +98,15 @@ AAudioStream* openStream(bool input, int deviceId, int sampleRate,
   AAudioStreamBuilder_setPerformanceMode(b, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
   AAudioStreamBuilder_setSharingMode(b, exclusive ? AAUDIO_SHARING_MODE_EXCLUSIVE
                                                   : AAUDIO_SHARING_MODE_SHARED);
-  AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_FLOAT);
+  AAudioStreamBuilder_setFormat(b, AAUDIO_FORMAT_PCM_FLOAT);
   AAudioStreamBuilder_setChannelCount(b, input ? 1 : 2);
   if (sampleRate > 0) AAudioStreamBuilder_setSampleRate(b, sampleRate);
   if (deviceId > 0) AAudioStreamBuilder_setDeviceId(b, deviceId);
   if (input) {
-    AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_UNPROCESSED);
+    setInputPresetUnprocessed(b);
   } else {
-    AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_GAME);
-    AAudioStreamBuilder_setContentType(b, AAUDIO_CONTENT_TYPE_MUSIC);
+    setUsageGame(b);
+    setContentTypeMusic(b);
     AAudioStreamBuilder_setDataCallback(b, dataCb, nullptr);
     AAudioStreamBuilder_setErrorCallback(b, errorCb, nullptr);
   }

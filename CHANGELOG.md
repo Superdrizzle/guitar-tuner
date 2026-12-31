@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.15.1
+- Native compile fix: AAUDIO_FORMAT_FLOAT -> AAUDIO_FORMAT_PCM_FLOAT; AAudioStreamBuilder_setInputPreset/setUsage/setContentType (API 28+) are now resolved at runtime via dlsym behind an API-level check, so the engine compiles and runs on minSdk 26 while API 28+ devices still get unprocessed input / game usage / music content type. No behavior change otherwise.
+
 ## v0.15.0
 - Native low-latency engine (lag still present after v0.12 CPU pass): Monitor now defaults to a C++ AAudio duplex engine — LOW_LATENCY mode, exclusive sharing with shared fallback, unprocessed input, device native sample rate, buffer = burst x2/x4/x8 (Lowest/Balanced/Stable selector). All 14 pedals + 15 modeled cabs ported to native DSP (same chain/levels, drives 2x oversampled for half the FIR group delay; host-measured typical preset ~2% CPU). Audio input 1 (USB/wired first) with shared/default fallback preserved; any native failure falls back to Web Audio monitor automatically. Engine selector (Native/Web) + latency readout in Pedals card. Tuner pauses during native monitor (JS input freed for the native engine) and returns on Monitor off; looper/recorder/video stay on the Web engine. Estimated wired round-trip ~10-25 ms native vs ~40-120 ms WebView (docs/LATENCY.md). Wired headphones still required — Bluetooth adds 100-300 ms no engine can fix. Not yet measured on device.
 
