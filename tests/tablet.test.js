@@ -12,7 +12,7 @@ const app = fs.readFileSync(path.join(www, "app.js"), "utf8");
 test("every left-rail icon targets an existing panel", () => {
   const targets = [...html.matchAll(/data-rail="([^"]+)"/g)].map(m => m[1]);
   assert.deepStrictEqual(targets,
-    ["pedals", "tunerCard", "metroCard", "inputCard", "recorderCard", "looperCard", "cabs"]);
+    ["pedals", "tunerCard", "metroCard", "inputCard", "recorderCard", "videoCard", "looperCard", "cabs"]);
   for (const t of targets) {
     if (t === "pedals" || t === "cabs") continue;
     assert.ok(html.includes(`id="${t}"`), "missing panel #" + t);

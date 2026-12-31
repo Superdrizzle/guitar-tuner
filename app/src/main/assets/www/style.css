@@ -153,7 +153,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
   #rail button.active{opacity:1;color:#7ee7f7;border-color:#00bedd;
     background:rgba(0,190,221,.14);box-shadow:0 0 16px rgba(0,190,221,.4)}
   /* Drawer panels: hidden until their rail icon is tapped */
-  #inputCard,#tunerCard,#recorderCard,#looperCard,#metroCard,#updateCard{display:none}
+  #inputCard,#tunerCard,#recorderCard,#videoCard,#looperCard,#metroCard,#updateCard{display:none}
   body.rail-open section.card.rail-show{display:block !important;position:fixed;left:98px;top:14px;
     width:min(540px,62vw);max-height:calc(100vh - 28px);overflow-y:auto;z-index:59;
     background:rgba(28,31,36,.97);box-shadow:0 24px 60px rgba(0,0,0,.55)}
@@ -231,3 +231,21 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
 .presetIconBtn svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .presetIconBtn.selected{color:#7ee7f7;border-color:#00bedd;background:rgba(0,190,221,.12);box-shadow:0 0 14px rgba(0,190,221,.4)}
 @media (max-width:560px){.presetIconPicker{grid-template-columns:repeat(5,1fr)}}
+
+/* Video recorder (camera + guitar, grey glass / cyan) */
+#videoPreviewWrap{margin-bottom:12px}
+#videoPreview{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:18px;display:block;
+  background:#0b0c0f;border:1px solid rgba(0,190,221,.45);
+  box-shadow:0 0 22px rgba(0,190,221,.22)}
+#videoPreview.mirror{transform:scaleX(-1)}
+.videoPrivacy{color:#bdeffb;font-size:13px;margin:8px 0 0}
+.videoRecDot{color:#ff6b6b;font-weight:800;animation:videoBlink 1.2s steps(2) infinite}
+@keyframes videoBlink{50%{opacity:.25}}
+.videoRow{margin-top:10px;flex-wrap:wrap}
+.videoRow button{flex:1}
+#videoRecBtn{font-weight:800}
+#videoAudioMode,#videoRes{width:100%}
+.videoTake{flex:1;min-width:0;max-width:320px;border-radius:12px;background:#0b0c0f}
+#videoTakes li{flex-wrap:wrap}
+#videoTakes button{padding:9px 13px;font-weight:750}
+@media (min-width:700px){#videoPreview{aspect-ratio:16/9}}

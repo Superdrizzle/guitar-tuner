@@ -13,6 +13,7 @@
   <button type="button" data-rail="metroCard" title="Metronome" aria-label="Metronome" aria-pressed="false"><span class="railIcon">🕰</span><span class="railLabel">Metro</span></button>
   <button type="button" data-rail="inputCard" title="Input" aria-label="Input" aria-pressed="false"><span class="railIcon">🎚</span><span class="railLabel">Input</span></button>
   <button type="button" data-rail="recorderCard" title="Recorder" aria-label="Recorder" aria-pressed="false"><span class="railIcon">⏺</span><span class="railLabel">Record</span></button>
+  <button type="button" data-rail="videoCard" title="Video" aria-label="Video" aria-pressed="false"><span class="railIcon">📹</span><span class="railLabel">Video</span></button>
   <button type="button" data-rail="looperCard" title="Looper" aria-label="Looper" aria-pressed="false"><span class="railIcon">🔁</span><span class="railLabel">Looper</span></button>
   <button type="button" data-rail="cabs" title="Cabinets" aria-label="Cabinets" aria-pressed="false"><span class="railIcon">🔊</span><span class="railLabel">Cabs</span></button>
 </nav>
@@ -56,6 +57,40 @@
   <p class="hint">Records from the selected input. Takes stay on this device; download to keep one.</p>
 </section>
 
+
+
+<section class="card" id="videoCard">
+  <h2>📹 Video — camera + guitar</h2>
+  <p class="hint">Record video with your pedal sound. Camera stays off until you open it; nothing records until you tap Record video.</p>
+  <div id="videoPreviewWrap" hidden>
+    <video id="videoPreview" autoplay muted playsinline aria-label="Camera preview"></video>
+    <p id="videoPrivacy" class="videoPrivacy" hidden>📷 Camera on — preview only until you record. <span id="videoRecDot" class="videoRecDot" hidden>● REC</span></p>
+  </div>
+  <div class="row videoRow">
+    <button id="videoOpenBtn" type="button" aria-pressed="false">📷 Open camera</button>
+    <button id="videoFlipBtn" type="button" disabled>🔄 Front/back</button>
+    <button id="videoCloseBtn" type="button" disabled>✕ Camera off</button>
+  </div>
+  <label for="videoAudioMode" class="tuningLabel">Video audio</label>
+  <select id="videoAudioMode">
+    <option value="processed" selected>Processed guitar (pedals + cab)</option>
+    <option value="raw">Raw guitar input (no pedals)</option>
+    <option value="room">Processed guitar + camera mic (room)</option>
+  </select>
+  <label for="videoRes" class="tuningLabel">Video quality</label>
+  <select id="videoRes">
+    <option value="480">480p — smaller file</option>
+    <option value="720" selected>720p — recommended</option>
+    <option value="1080">1080p — largest file</option>
+  </select>
+  <div class="row videoRow">
+    <button id="videoRecBtn" class="primary" type="button" disabled>● Record video</button>
+    <span id="videoTime" class="recTime">0:00</span>
+  </div>
+  <ul id="videoTakes" class="takes"></ul>
+  <p id="videoStatus" class="status" aria-live="polite">Camera off. Processed mode records your pedal/cab sound and never touches Audio input 1.</p>
+  <p class="hint">Saves as MP4 when the device supports it, otherwise WebM. On Android takes save to Movies/GuitarTuner; use Share/⬇ on a take to send it.</p>
+</section>
 
 <section class="card" id="looperCard">
   <h2>🔁 Looper — backing track</h2>
@@ -208,5 +243,6 @@
 <script src="presets.js"></script>
 <script src="app.js"></script>
 <script src="looper.js"></script>
+<script src="video.js"></script>
 </body>
 </html>

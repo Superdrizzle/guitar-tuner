@@ -426,7 +426,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.13.4';
+  var APP_VERSION='0.14.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -630,6 +630,11 @@
       if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
       return board;
     },
+    // Video recorder taps: raw = current input source node (before
+    // pedals); processed uses board.recordDestination. Getters, not
+    // snapshots, so an input switch is picked up on the next take.
+    getStream: function () { return stream; },
+    getSourceNode: function () { return sourceNode; },
     getTempo: function () {
       return { bpm: +$("metroBpm").value || 90, beats: +$("metroBeats").value || 4 };
     }
