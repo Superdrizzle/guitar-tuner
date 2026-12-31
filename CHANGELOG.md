@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.13.3
+- Microphone permission fix ("couldn't open audio input — not allowed"): the page auto-started and called getUserMedia while the Android permission dialog was still up, the shell asked for permission a second time (Android auto-denies that), and every fallback attempt re-asked. Now: one system dialog at a time, WebView permission requests queued and granted audio-capture-only, page retries opening the input once on grant, denial shows exact steps (Settings > Apps > Guitar Tuner > Permissions > Microphone > Allow, then tap ↻), and getUserMedia stops after one NotAllowedError instead of re-prompting. Either input (default or Audio input 1) works once allowed.
+
 ## v0.13.2
 - Audio input 1 fix: input list now drops empty/pseudo deviceIds (pre-permission enumeration made "Audio input 1" unselectable, same value as Default), Audio input 1 (first real input) is the default and a stale USB deviceId heals to it instead of a dead selection. Opening an input uses a fallback chain — exact device with mono/zero-latency, exact device plain, ideal device, default, bare — so a rejected channel/latency request or re-enumerated USB id no longer kills the input; status names the actual device and notes fallback settings. Old source/analyser nodes disconnected on switch; disconnects reported. Lag settings unchanged on the first attempt.
 

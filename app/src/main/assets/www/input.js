@@ -80,7 +80,13 @@
       try {
         var stream = await mediaDevices.getUserMedia(attempts[i]);
         return { stream: stream, attempt: i, fellBack: i > 0 };
-      } catch (e) { lastErr = e; }
+      } catch (e) {
+        lastErr = e;
+        // Permission denied will not change between attempts: stop
+        // after ONE ask instead of re-prompting for every fallback
+        // (repeated WebView permission requests get auto-denied).
+        if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) break;
+      }
     }
     throw lastErr || new Error("getUserMedia unavailable");
   }

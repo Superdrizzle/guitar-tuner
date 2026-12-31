@@ -73,7 +73,17 @@
       return inputs;
     } catch (e) { return []; /* labels need permission first; defaults still work */ }
   }
-  $("refreshInputs").addEventListener("click", refreshInputs);
+  $("refreshInputs").addEventListener("click", function () {
+    if (stream) refreshInputs(); else start();
+  });
+  // Native shell calls this after the Android mic-permission dialog:
+  // retry once on grant (the first auto-start raced the dialog and
+  // failed NotAllowedError), show the exact fix on denial. No loop:
+  // only a fresh grant or a tap retries.
+  window.onMicPermissionResult = function (granted) {
+    if (granted) { if (!stream) start(); }
+    else setStatus("Microphone not allowed. Allow it in Settings > Apps > Guitar Tuner > Permissions > Microphone > Allow, then tap \u21bb Refresh inputs.");
+  };
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", refreshInputs);
   }
@@ -94,8 +104,12 @@
       try {
         opened = await AudioInputLogic.openInput(navigator.mediaDevices, deviceId);
       } catch (e) {
-        setStatus("Couldn't open audio input (" + (e && e.name || e) +
-          "). Check mic permission / USB connection, then tap Refresh inputs.");
+        if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
+          setStatus("Microphone not allowed. Allow it in Settings > Apps > Guitar Tuner > Permissions > Microphone > Allow, then tap \u21bb Refresh inputs (either input works once allowed).");
+        } else {
+          setStatus("Couldn't open audio input (" + (e && e.name || e) +
+            "). Check USB connection, then tap \u21bb Refresh inputs.");
+        }
         return;
       }
       stream = opened.stream;
@@ -410,7 +424,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.13.2';
+  var APP_VERSION='0.13.3';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
