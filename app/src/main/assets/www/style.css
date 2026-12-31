@@ -138,7 +138,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
     background:rgba(0,190,221,.14);box-shadow:0 0 16px rgba(0,190,221,.4)}
   /* Drawer panels: hidden until their rail icon is tapped */
   #inputCard,#tunerCard,#recorderCard,#looperCard,#metroCard,#updateCard{display:none}
-  body.rail-open section.card.rail-show{display:block;position:fixed;left:98px;top:14px;
+  body.rail-open section.card.rail-show{display:block !important;position:fixed;left:98px;top:14px;
     width:min(540px,62vw);max-height:calc(100vh - 28px);overflow-y:auto;z-index:59;
     background:rgba(28,31,36,.97);box-shadow:0 24px 60px rgba(0,0,0,.55)}
   #pedalCard{width:100%}
