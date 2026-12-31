@@ -255,6 +255,70 @@
   }
   function pushAllPedals() { PEDAL_DEFS.forEach(function (d) { pushPedal(d[0]); }); }
 
+  // --- Native low-latency engine (v0.15.0) ---
+  // Monitor on + Native engine: AAudio C++ chain (input 1 -> pedals
+  // -> cab -> out), JS stream stopped so tuner pauses while playing.
+  // Monitor off: native stops, JS input restarts for tuner/looper.
+  // Any native failure falls back to the Web Audio monitor path.
+  var nativeOn = false, nativeSyncTimer = null;
+  var CAB_ORDER = ["twin","ac30","greenback","champ","slant","orange412",
+    "tweed410","britstack","recto412","evh412","friedman412","hiwatt412",
+    "deluxe112","bogner212","metalstack"];
+  function nativeBridge() {
+    return (typeof AndroidNative !== "undefined" && AndroidNative.available &&
+      AndroidNative.available()) ? AndroidNative : null;
+  }
+  function syncNative() {
+    var b = nativeBridge(); if (!b) return;
+    var pedals = PEDAL_DEFS.map(function (d) {
+      var st = pedalState[d[0]], pr = st.params || {};
+      var vals = Object.keys(pr).map(function (k) { return pr[k] / 100; });
+      while (vals.length < 3) vals.push(0.5);
+      return [st.on, st.amount / 100, vals[0], vals[1], vals[2]];
+    });
+    b.setState(JSON.stringify({
+      master: $("masterVol").value / 100,
+      cab: Math.max(0, CAB_ORDER.indexOf(cabType)), pedals: pedals
+    }));
+  }
+  function updateLatencyLabel() {
+    var el = $("latencyLabel"); if (!el) return;
+    var b = nativeBridge();
+    if (nativeOn && b) {
+      var ms = b.latencyMs();
+      el.textContent = "⚡ Native engine · est. round-trip ~" +
+        (ms > 0 ? ms.toFixed(1) + " ms + device" : "?") +
+        " · " + b.status() + " · wired headphones = least lag";
+    } else if (ctx) {
+      var out = Math.round(((ctx.outputLatency || ctx.baseLatency || 0)) * 1000);
+      el.textContent = "Web Audio engine · output latency ~" + out +
+        " ms (input adds more) · wired headphones = least lag (Bluetooth +100–300 ms)";
+    }
+  }
+  function startNativeMonitor() {
+    var b = nativeBridge(); if (!b) return false;
+    syncNative();
+    var ok = false;
+    try { ok = b.start(+$("bufferSelect").value); } catch (e) { ok = false; }
+    if (!ok) return false;
+    nativeOn = true;
+    stopStream(); // free input 1 for the native engine; tuner pauses
+    if (board) board.setMonitor(false);
+    syncNative();
+    clearInterval(nativeSyncTimer);
+    nativeSyncTimer = setInterval(function () { syncNative(); updateLatencyLabel(); }, 300);
+    updateLatencyLabel();
+    setStatus("⚡ Native low-latency monitor on — tuner paused while playing. Monitor off brings the tuner back.");
+    return true;
+  }
+  function stopNativeMonitor(restartJs) {
+    var b = nativeBridge();
+    if (b) { try { b.stop(); } catch (e) {} }
+    nativeOn = false;
+    clearInterval(nativeSyncTimer);
+    if (restartJs && !stream) start();
+  }
+
   function buildPedalUI() {
     var icons = $("pedalIcons");
     icons.innerHTML = "";
@@ -333,9 +397,33 @@
     ensureCtx();
     if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
     monitorOn = !monitorOn;
-    board.setMonitor(monitorOn);
+    if (monitorOn && $("engineSelect").value === "native") {
+      if (startNativeMonitor()) {
+        this.textContent = "⚡ Monitor on (native)";
+        return;
+      }
+      setStatus("Native engine unavailable — using Web Audio monitor.");
+    }
+    if (!monitorOn && nativeOn) stopNativeMonitor(true);
+    board.setMonitor(monitorOn && !nativeOn);
     this.textContent = monitorOn ? "🔊 Monitor on" : "🔇 Monitor off";
+    updateLatencyLabel();
   });
+  $("engineSelect").addEventListener("change", function () {
+    try { localStorage.setItem("gt-engine", this.value); } catch (e) {}
+    if (monitorOn) { $("monitorBtn").click(); $("monitorBtn").click(); }
+  });
+  $("bufferSelect").addEventListener("change", function () {
+    try { localStorage.setItem("gt-buffer", this.value); } catch (e) {}
+    if (monitorOn && nativeOn) { $("monitorBtn").click(); $("monitorBtn").click(); }
+  });
+  try {
+    var savedEngine = localStorage.getItem("gt-engine");
+    if (savedEngine) $("engineSelect").value = savedEngine;
+    var savedBuffer = localStorage.getItem("gt-buffer");
+    if (savedBuffer !== null) $("bufferSelect").value = savedBuffer;
+  } catch (e) {}
+  if (!nativeBridge()) $("engineSelect").value = "web";
   $("masterVol").addEventListener("input", function () {
     if (board) board.setMaster(this.value / 100);
     markPresetEdited();
@@ -426,7 +514,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.14.0';
+  var APP_VERSION='0.15.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);

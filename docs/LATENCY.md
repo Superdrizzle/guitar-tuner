@@ -70,3 +70,49 @@ setting can fix that. Use wired headphones or the tablet speaker.
    drives + synth tracking + harmonizer); normal presets are ~9%.
 
 Not yet tested on Caitlyn's tablet — first install is the real test.
+
+## v0.15.0 — native AAudio engine (lag still reported after v0.12)
+
+v0.12 fixed CPU, but the WebView path itself has a floor no JS can
+remove. Quantified remaining sources (48 kHz):
+
+| Stage | Web Audio path | Native AAudio path |
+|---|---|---|
+| ADC / USB interface transport | 3–10 ms | 3–10 ms (same hardware) |
+| Capture stack | getUserMedia/WebView: typically 20–60 ms, sometimes 100+ | AAudio input buffer: 2 bursts ≈ 4–8 ms |
+| Worklet quantum (128 frames) | 2.7 ms + scheduling | — (callback = burst) |
+| Sample-rate conversion | if ctx rate ≠ device rate: 2–10 ms | matched to device native rate: 0 |
+| Drive oversampler FIR group delay | 4x/64-tap: 15.75 samples ≈ 0.33 ms | 2x/16-tap: 7.5 samples ≈ 0.16 ms |
+| Reverb pre-delay / harmonizer window | intentional effect, not lag | same |
+| Analyser (2048) | parallel tap, 0 ms on monitor path; CPU only | not running in native monitor |
+| Output buffer | outputLatency typically 10–40 ms WebView | 2 bursts ≈ 4–8 ms |
+| DAC + wired headphones | 1–3 ms | 1–3 ms |
+| Bluetooth out | +100–300 ms | +100–300 ms (unchanged — use wired) |
+| **Estimated total (wired)** | **~40–120 ms** | **~10–25 ms** |
+
+### What shipped
+
+- **Native engine (default for Monitor)**: C++ AAudio duplex —
+  `LOW_LATENCY` performance mode, exclusive sharing with shared
+  fallback, unprocessed input preset, device native sample rate,
+  buffer = burst × 2 (Lowest) / × 4 (Balanced) / × 8 (Stable).
+  Input device = Audio input 1 (USB/wired first, same rule as JS);
+  if that device id refuses, retries shared then system default —
+  input 1 fallback preserved. All 14 pedals + 15 modeled cabs
+  ported (same chain/levels; drives 2x oversampled, host-measured
+  typical preset ≈2% of a desktop core, cab 10 kHz −44 dB).
+- **Engine + Buffer selectors** in Pedals card, persisted.
+  Latency readout shows estimated native round-trip + stream info,
+  or Web output latency in Web mode.
+- **Fallback**: native start failure → Web Audio monitor, status
+  says so. Web engine remains for looper/recorder/video (they tap
+  the JS stream); tuner pauses during native monitor and returns
+  when Monitor turns off (JS input restarts automatically).
+- If Lowest crackles on your tablet, Balanced adds ~4–8 ms and is
+  usually rock solid; Stable for all-14-pedals presets.
+
+Honest limits: not yet measured on Caitlyn's tablet/USB interface —
+the readout's burst/buffer numbers after install are the real
+figures. Exclusive mode may be refused by some USB interfaces
+(shared fallback is automatic). Bluetooth still dominates
+everything; wired headphones or speaker only.

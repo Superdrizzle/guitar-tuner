@@ -148,6 +148,9 @@ public class MainActivity extends Activity {
         // into Movies/GuitarTuner (blob downloads don't work in
         // WebView) and to share the saved file.
         webView.addJavascriptInterface(new VideoSaver(), "AndroidVideoSaver");
+        // Low-latency native AAudio engine (Monitor mode); JS falls
+        // back to Web Audio if start() returns false.
+        webView.addJavascriptInterface(new NativeEngine(this), "AndroidNative");
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(final PermissionRequest request) {
@@ -233,6 +236,11 @@ public class MainActivity extends Activity {
                     "window.onCameraPermissionResult && onCameraPermissionResult(" + cameraGranted + ")",
                     null);
         }
+    }
+
+    @Override protected void onDestroy() {
+        try { new NativeEngine(this).stop(); } catch (Throwable ignored) {}
+        super.onDestroy();
     }
 
     @Override public void onBackPressed() {

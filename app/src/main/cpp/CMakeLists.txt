@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(guitarnative)
+add_library(guitarnative SHARED native_engine.cpp)
+target_compile_options(guitarnative PRIVATE -O3 -ffast-math -fno-exceptions -fno-rtti)
+target_link_libraries(guitarnative aaudio log)

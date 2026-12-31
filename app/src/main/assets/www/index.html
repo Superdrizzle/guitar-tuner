@@ -140,6 +140,20 @@
     <button id="monitorBtn" class="primary" type="button">🔇 Monitor off</button>
     <button id="phoneCabsBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="cabPage">🔊 Cabs</button>
   </div>
+  <div class="row">
+    <label class="tuningLabel" for="engineSelect">Engine</label>
+    <select id="engineSelect" aria-label="Audio engine">
+      <option value="native" selected>⚡ Native (lowest lag)</option>
+      <option value="web">Web Audio</option>
+    </select>
+    <label class="tuningLabel" for="bufferSelect">Buffer</label>
+    <select id="bufferSelect" aria-label="Buffer size">
+      <option value="0" selected>Lowest</option>
+      <option value="1">Balanced</option>
+      <option value="2">Stable</option>
+    </select>
+  </div>
+  <p class="hint" id="latencyLabel" aria-live="polite">Latency: turn Monitor on. Wired headphones = least lag (Bluetooth adds 100–300 ms).</p>
   <p class="hint" id="currentCabLabel" aria-live="polite">Cabinet: Marshall 4×12 Greenback — tap Cabs to change.</p>
   <h3 class="presetTitle">🎚 Presets</h3>
   <p class="hint">Tap a preset to load the whole board (pedals, cabinet, master). Factory presets are read-only — tweak one and Save to keep your own copy (★ = yours).</p>
