@@ -7,13 +7,14 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<nav id="rail">
-  <button data-rail="tuner" title="Tuner" aria-label="Tuner">🎯</button>
-  <button data-rail="metroCard" title="Metronome" aria-label="Metronome">🕰</button>
-  <button data-rail="inputCard" title="Input" aria-label="Input">🎚</button>
-  <button data-rail="recorder" title="Recorder" aria-label="Recorder">⏺</button>
-  <button data-rail="looperCard" title="Looper" aria-label="Looper">🔁</button>
-  <button data-rail="cabs" title="Cabinets" aria-label="Cabinets">🔊</button>
+<nav id="rail" aria-label="Sections">
+  <button type="button" data-rail="pedals" title="Pedals" aria-label="Pedals" aria-pressed="true"><span class="railIcon">🎛</span><span class="railLabel">Pedals</span></button>
+  <button type="button" data-rail="tunerCard" title="Tuner" aria-label="Tuner" aria-pressed="false"><span class="railIcon">🎯</span><span class="railLabel">Tuner</span></button>
+  <button type="button" data-rail="metroCard" title="Metronome" aria-label="Metronome" aria-pressed="false"><span class="railIcon">🕰</span><span class="railLabel">Metro</span></button>
+  <button type="button" data-rail="inputCard" title="Input" aria-label="Input" aria-pressed="false"><span class="railIcon">🎚</span><span class="railLabel">Input</span></button>
+  <button type="button" data-rail="recorderCard" title="Recorder" aria-label="Recorder" aria-pressed="false"><span class="railIcon">⏺</span><span class="railLabel">Record</span></button>
+  <button type="button" data-rail="looperCard" title="Looper" aria-label="Looper" aria-pressed="false"><span class="railIcon">🔁</span><span class="railLabel">Looper</span></button>
+  <button type="button" data-rail="cabs" title="Cabinets" aria-label="Cabinets" aria-pressed="false"><span class="railIcon">🔊</span><span class="railLabel">Cabs</span></button>
 </nav>
 <header>
   <h1>🎸 Guitar Tuner</h1>
@@ -30,7 +31,7 @@
   <p id="status" class="status" aria-live="polite">Tuner on — opening microphone…</p>
 </section>
 
-<section class="card tuner">
+<section class="card tuner" id="tunerCard">
   <div class="row" style="justify-content:flex-end">
     <button id="tunerToggle" class="primary" type="button" aria-pressed="true">🎯 Tuner on</button>
   </div>
@@ -106,6 +107,11 @@
   <h3 class="presetTitle">🎚 Presets</h3>
   <p class="hint">Tap a preset to load the whole board (pedals, cabinet, master). Factory presets are read-only — tweak one and Save to keep your own copy (★ = yours).</p>
   <div id="presetChips" class="presetChips"></div>
+  <p class="hint">Preset icon — pick one of the pedal icons for your preset, or make a new preset straight from an icon:</p>
+  <div id="presetIconPicker" class="presetIconPicker" role="radiogroup" aria-label="Preset icon"></div>
+  <div class="row presetRow">
+    <button id="presetFromIcon" type="button">＋ Make preset from selected icon</button>
+  </div>
   <div class="row presetRow">
     <input id="presetName" type="text" placeholder="Preset name" aria-label="Preset name" maxlength="60">
   </div>
@@ -132,18 +138,18 @@
 </section>
 
 <section class="card" id="cabPage">
-  <h2>🔊 Cabinets — swipe right to go back</h2>
+  <h2>🔊 Cabinets</h2>
   <p class="hint">5 modeled cabinets (not captured IRs). Tap to load (turns Cab Sim on); Cab Sim slider = darkness to brightness.</p>
   <div class="cabGrid">
-    <div class="cabCard" data-cab="twin"><div class="grille"></div>
+    <div class="cabCard" data-cab="twin" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/twin.jpg" alt="2x12 open-back combo cabinet with silver grille" loading="lazy">
       <h3>Fender Twin 2×12</h3><p>Open-back American clean — glassy Strat sparkle, scooped mids, springy low end. The surf / indie clean cab.</p></div>
-    <div class="cabCard" data-cab="ac30"><div class="grille"></div>
+    <div class="cabCard" data-cab="ac30" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/ac30.jpg" alt="British 2x12 combo cabinet with brown diamond grille" loading="lazy">
       <h3>Vox AC30 2×12</h3><p>Alnico Blue chime — bright upper mids, jangly breakup. The British alternative / Britpop cab.</p></div>
-    <div class="cabCard" data-cab="greenback"><div class="grille"></div>
+    <div class="cabCard" data-cab="greenback" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/greenback.jpg" alt="4x12 closed-back cabinet with salt-and-pepper grille" loading="lazy">
       <h3>Marshall 4×12 Greenback</h3><p>Closed-back punch — warm mids, rolled-off top, thump. The alt-rock crunch cab.</p></div>
-    <div class="cabCard" data-cab="champ"><div class="grille"></div>
+    <div class="cabCard" data-cab="champ" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/champ.jpg" alt="1x12 open combo amp cabinet" loading="lazy">
       <h3>1×12 Open Combo</h3><p>Small open-back combo — boxy mids, early breakup character, intimate recording cab.</p></div>
-    <div class="cabCard" data-cab="slant"><div class="grille"></div>
+    <div class="cabCard" data-cab="slant" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/slant.jpg" alt="4x12 slant-front stack cabinet" loading="lazy">
       <h3>4×12 Slant Stack</h3><p>Big closed stack — deepest thump, scooped low-mids, aggressive presence.</p></div>
   </div>
 </section>

@@ -197,17 +197,25 @@
       btn.type = "button"; btn.className = "pedalIcon";
       btn.innerHTML = '<span class="dot"></span>' + PEDAL_ICONS[def[0]] + "<span>" + def[1] + "</span>";
       btn.setAttribute("aria-label", "Select " + def[1]);
+      btn.title = def[1] + " — tap to select, long-press to make a preset from this icon";
       btn.addEventListener("click", function () { selectedPedal = i; renderPedalPanel(); });
+      var pressTimer = null;
+      btn.addEventListener("pointerdown", function () {
+        pressTimer = setTimeout(function () { makePresetFromIcon(def[0]); }, 650);
+      });
+      ["pointerup", "pointerleave", "pointercancel"].forEach(function (ev) {
+        btn.addEventListener(ev, function () { clearTimeout(pressTimer); });
+      });
       icons.appendChild(btn);
     });
     renderPedalPanel();
     pushAllPedals();
-    board.setMaster($("masterVol").value / 100);
+    if (board) board.setMaster($("masterVol").value / 100);
   }
 
   function renderPedalPanel() {
     var def = PEDAL_DEFS[selectedPedal], key = def[0];
-    var state = pedalState[key], pedal = board.pedals[key];
+    var state = pedalState[key];
     Array.prototype.forEach.call($("pedalIcons").children, function (btn, i) {
       btn.classList.toggle("selected", i === selectedPedal);
       btn.classList.toggle("enabled", pedalState[PEDAL_DEFS[i][0]].on);
@@ -232,19 +240,19 @@
     pushPedal(key);
     panel.querySelector("input").addEventListener("input", function () {
       state.amount = +this.value;
-      pedal.setAmount(state.amount / 100);
+      if (board) board.pedals[key].setAmount(state.amount / 100);
       syncGridPedal(key); markPresetEdited();
     });
     Array.prototype.forEach.call(panel.querySelectorAll(".paramSlider"), function (sl) {
       sl.addEventListener("input", function () {
         state.params[sl.getAttribute("data-param")] = +sl.value;
-        pedal.setParam(sl.getAttribute("data-param"), +sl.value / 100);
+        if (board) board.pedals[key].setParam(sl.getAttribute("data-param"), +sl.value / 100);
         syncGridPedal(key); markPresetEdited();
       });
     });
     panel.querySelector(".footswitch").addEventListener("click", function () {
       state.on = !state.on;
-      pedal.setOn(state.on);
+      if (board) board.pedals[key].setOn(state.on);
       syncGridPedal(key); markPresetEdited();
       renderPedalPanel();
     });
@@ -352,7 +360,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.10.0';
+  var APP_VERSION='0.11.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -477,21 +485,46 @@
       sl.value=state.params[sl.getAttribute("data-param")];});}
   function syncAllGrid(){PEDAL_DEFS.forEach(function(d){syncGridPedal(d[0]);});}
   buildPedalGrid();
+  /* Left rail: every icon verified — Pedals=home, Cabs=full page,
+     others toggle a drawer panel. Active + aria-pressed always synced. */
+  function setRailActive(target){
+    document.querySelectorAll("#rail button").forEach(function(b){
+      var on=b.getAttribute("data-rail")===target;
+      b.classList.toggle("active",on);
+      b.setAttribute("aria-pressed",on?"true":"false");});}
+  function closeRailDrawer(){
+    document.querySelectorAll(".rail-show").forEach(function(c){c.classList.remove("rail-show");});
+    document.body.classList.remove("rail-open");}
+  function railGo(target){
+    if(target==="pedals"){closeRailDrawer();document.body.classList.remove("cabs");
+      setRailActive("pedals");return;}
+    if(target==="cabs"){
+      var opening=!document.body.classList.contains("cabs");
+      closeRailDrawer();
+      document.body.classList.toggle("cabs",opening);
+      setRailActive(opening?"cabs":"pedals");return;}
+    var card=$(target);
+    if(!card){setRailActive("pedals");return;}
+    var was=card.classList.contains("rail-show");
+    closeRailDrawer();
+    document.body.classList.remove("cabs");
+    if(was){setRailActive("pedals");return;}
+    card.classList.add("rail-show");
+    document.body.classList.add("rail-open");
+    setRailActive(target);}
   document.querySelectorAll("#rail button").forEach(function(btn){
-    btn.addEventListener("click",function(){
-      var target=btn.getAttribute("data-rail");
-      if(target==="cabs"){document.body.classList.toggle("cabs");return;}
-      document.body.classList.remove("cabs");
-      var card=target==="tuner"?document.querySelector(".tuner")
-        :target==="recorder"?$("recorderCard"):$(target);
-      var was=card.classList.contains("rail-show");
-      document.querySelectorAll(".rail-show").forEach(function(c){c.classList.remove("rail-show");});
-      document.body.classList.toggle("rail-open",!was);
-      if(!was)card.classList.add("rail-show");
-      document.querySelectorAll("#rail button").forEach(function(b){
-        b.classList.toggle("active",b===btn&&!was);});});});
+    btn.addEventListener("click",function(){railGo(btn.getAttribute("data-rail"));});});
+  setRailActive("pedals");
+  document.addEventListener("keydown",function(e){
+    if(e.key==="Escape")railGo("pedals");});
+  /* Edge swipe only (starts at screen edge) so pedal sliders never trigger it */
   var touchX=null;
-  document.addEventListener("touchstart",function(e){touchX=e.touches[0].clientX;},{passive:true});
+  document.addEventListener("touchstart",function(e){
+    touchX=e.touches[0].clientX<28?e.touches[0].clientX:null;},{passive:true});
+  document.addEventListener("touchend",function(e){
+    if(touchX===null||window.innerWidth<700)return;
+    var dx=e.changedTouches[0].clientX-touchX;touchX=null;
+    if(dx>70)railGo("cabs");},{passive:true});
   document.addEventListener("touchend",function(e){
     if(touchX===null||window.innerWidth<900)return;
     var dx=e.changedTouches[0].clientX-touchX;touchX=null;
@@ -518,6 +551,7 @@
   var userPresets = [];
   try { userPresets = Presets.loadUserPresets(window.localStorage); } catch (e) {}
   var currentPreset = null; // {id,name,factory} currently loaded
+  var selectedPresetIcon = "overdrive";
   var presetEdited = false;
 
   function presetStatus(msg) { $("presetStatus").textContent = msg; }
@@ -538,7 +572,7 @@
     pedals.cab.type = cabType;
     return Presets.normalizePreset({
       id: id || null, name: name,
-      master: +$("masterVol").value / 100, pedals: pedals
+      master: +$("masterVol").value / 100, pedals: pedals, icon: selectedPresetIcon
     });
   }
 
@@ -559,6 +593,7 @@
     });
     if (board) { pushAllPedals(); board.setMaster(p.master); }
     currentPreset = { id: p.id, name: p.name, factory: p.factory };
+    selectedPresetIcon = p.icon; renderPresetIconPicker();
     presetEdited = false;
     $("presetName").value = p.name;
     try { window.localStorage.setItem("guitar-tuner-last-preset", p.id || ""); } catch (e) {}
@@ -567,6 +602,53 @@
     renderPresetChips();
     presetStatus("Loaded: " + p.name + (p.description ? " — " + p.description : ""));
   }
+
+  function renderPresetIconPicker() {
+    var wrap = $("presetIconPicker");
+    if (!wrap) return;
+    wrap.innerHTML = "";
+    PEDAL_DEFS.forEach(function (def) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "presetIconBtn" + (def[0] === selectedPresetIcon ? " selected" : "");
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-checked", def[0] === selectedPresetIcon ? "true" : "false");
+      b.title = def[1] + " icon — tap to use for your preset, double-tap to make a preset from it";
+      b.innerHTML = PEDAL_ICONS[def[0]] + "<span>" + def[1] + "</span>";
+      b.addEventListener("click", function () {
+        selectedPresetIcon = def[0]; renderPresetIconPicker();
+      });
+      b.addEventListener("dblclick", function () { makePresetFromIcon(def[0]); });
+      wrap.appendChild(b);
+    });
+  }
+
+  // Quick-create: a saved user preset built around one pedal icon —
+  // that pedal on at its default amount, cab on, everything else off.
+  function makePresetFromIcon(key) {
+    var def = PEDAL_DEFS.find(function (d) { return d[0] === key; });
+    if (!def) return;
+    var pedals = {};
+    PEDAL_DEFS.forEach(function (d) {
+      var params = {};
+      (d[4] || []).forEach(function (pr) { params[pr[0]] = pr[2] / 100; });
+      pedals[d[0]] = { on: d[0] === key || d[0] === "cab",
+        amount: d[2] / 100, params: params };
+    });
+    pedals.cab.type = cabType;
+    if (key === "cab") pedals.cab.on = true;
+    var name = def[1] + " preset";
+    var saved = Presets.saveUserPreset(window.localStorage,
+      Presets.normalizePreset({ name: name, icon: key,
+        master: +$("masterVol").value / 100, pedals: pedals }));
+    refreshUserPresets();
+    applyPreset(saved);
+    presetStatus("Made preset from the " + def[1] + " icon: " + saved.name +
+      " — tweak the board and Save to refine it.");
+  }
+  $("presetFromIcon").addEventListener("click", function () {
+    makePresetFromIcon(selectedPresetIcon);
+  });
 
   function renderPresetChips() {
     var wrap = $("presetChips");
@@ -577,7 +659,9 @@
       b.className = "presetChip" +
         (currentPreset && currentPreset.id === p.id ? " selected" : "") +
         (p.factory ? " factory" : " user");
-      b.textContent = (p.factory ? "" : "★ ") + p.name +
+      b.innerHTML = '<span class="presetChipIcon">' +
+        (PEDAL_ICONS[p.icon] || PEDAL_ICONS.overdrive) + "</span>" +
+        (p.factory ? "" : "★ ") + p.name.replace(/</g, "&lt;") +
         (currentPreset && currentPreset.id === p.id && presetEdited ? " •" : "");
       b.title = p.description || p.name;
       b.addEventListener("click", function () { applyPreset(p); });
@@ -688,7 +772,9 @@
     this.value = "";
   });
 
+  renderPresetIconPicker();
   renderPresetChips();
+  buildPedalUI(); // old pedal icon row visible immediately, no audio needed
   // Restore the last loaded preset (board state only until audio starts).
   try {
     var lastId = window.localStorage.getItem("guitar-tuner-last-preset");
@@ -702,7 +788,8 @@
       if(!ctx)ensureCtx();
       if(!board){board=new Pedalboard(ctx);buildPedalUI();}
       document.querySelectorAll(".cabCard").forEach(function(c){
-        c.classList.toggle("selected",c===card);});
+        c.classList.toggle("selected",c===card);
+        c.setAttribute("aria-pressed",c===card?"true":"false");});
       pedalState.cab.on=true;
       cabType=card.getAttribute("data-cab");
       board.pedals.cab.setType(cabType);
@@ -710,7 +797,9 @@
       board.pedals.cab.setOn(true);
       var g=$("grid-cab");
       if(g){g.classList.add("on");g.querySelector("button").textContent="On";}
-      setStatus("🔊 Cabinet loaded: "+card.querySelector("h3").textContent);});});
+      setStatus("🔊 Cabinet loaded: "+card.querySelector("h3").textContent);});
+    card.addEventListener("keydown",function(e){
+      if(e.key==="Enter"||e.key===" "){e.preventDefault();card.click();}});});
 
 })();
 

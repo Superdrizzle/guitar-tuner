@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 
 ## Status
 
-✅ v0.10.0 — pedal presets (9 factory style tones + Purple Rain Solo, saveable user presets with export/import) and 3 new pedals (wah, vibe, EQ) plus delay time. v0.9.0 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
+✅ v0.11.0 — tablet full-width layout, fixed labelled left rail, cabinet images on the cab selector; old pedal icons restored (visible on load) and presets carry pedal icons: picker on save, make-a-preset-from-an-icon quick-create. v0.10.0 — pedal presets (9 factory style tones + Purple Rain Solo, saveable user presets with export/import) and 3 new pedals (wah, vibe, EQ) plus delay time. v0.10.0 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 

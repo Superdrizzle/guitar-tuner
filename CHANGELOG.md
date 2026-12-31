@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.11.0
+- Tablet layout fixed: full-width on tablets (700px+, landscape and portrait) instead of the narrow 560px phone column — pedal grid fills the screen, panels open as drawers beside the left rail.
+- Left rail icons fixed and labelled (Pedals home, Tuner, Metro, Input, Record, Looper, Cabs): every icon opens/closes its panel, active state + aria-pressed stay in sync, Escape returns to Pedals, swipe-to-cabs only from the screen edge so sliders no longer trigger it.
+- Cabinet images: each of the 5 modeled cabs now shows a photo-style image of that cabinet type (2x12 silver-grille combo, British diamond-grille 2x12, 4x12 salt-and-pepper, 1x12 combo, 4x12 slant; no logos) on its selector card, on tablet and phone. Keyboard selectable.
+- Old pedal icons back front and centre: the original v0.2.1 icon row (compressor/overdrive/distortion/chorus/delay artwork unchanged, same style for the newer pedals) now shows immediately on load, before audio/monitor starts.
+- Presets off those icons: every preset (factory + yours) carries a pedal icon shown on its chip; icon picker on save, "Make preset from selected icon" quick-create (that pedal + cab on), double-tap a picker icon or long-press a pedal icon to make a preset from it. Icon persists in save/export/import JSON; older presets without one get their first switched-on pedal's icon.
+
 ## v0.10.0
 
 - Pedal presets: 9 factory style presets (Vintage Strat, Jimi-Style Strat, Classic Rock Les Paul, Purple Rain, Grunge, Acoustic, John Mayer Style, Rage Against the Machine Style, Tool Style) + Purple Rain Solo, researched from the original rigs and documented in docs/PRESETS.md. Save your own presets (every pedal, cabinet and master captured), save-as/rename/delete, export/import JSON, last preset restored on launch. Factory presets are read-only; saving one makes your copy.

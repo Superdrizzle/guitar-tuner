@@ -28,6 +28,7 @@
     distortion: 0.55, fuzz: 0.6, vibe: 0.45, eq: 0.8, harmonizer: 0.71,
     synth: 0.5, chorus: 0.45, delay: 0.45, reverb: 0.5, cab: 0.6
   };
+  var DEFAULT_ICON = "overdrive";
   var STORAGE_KEY = "guitar-tuner-user-presets-v1";
   var EXPORT_APP = "guitar-tuner-presets";
 
@@ -62,7 +63,13 @@
       }
       pedals[key] = out;
     });
+    var icon = PEDAL_KEYS.indexOf(input.icon) >= 0 ? input.icon : null;
+    if (!icon) { // legacy preset: first switched-on pedal, else default
+      icon = PEDAL_KEYS.find(function (k) { return pedals[k].on && k !== "cab"; })
+        || DEFAULT_ICON;
+    }
     return {
+      icon: icon,
       id: typeof input.id === "string" && input.id ? input.id : null,
       name: (typeof input.name === "string" && input.name.trim())
         ? input.name.trim().slice(0, 60) : "Untitled preset",
@@ -75,7 +82,7 @@
   }
 
   // Compact factory definition helper: only listed pedals are on.
-  function factory(id, name, description, master, on) {
+  function factory(id, name, description, master, on, icon) {
     var pedals = {};
     Object.keys(on).forEach(function (key) {
       var spec = on[key];
@@ -85,7 +92,7 @@
     // (e.g. harmonizer parked at +12 for a Whammy-style octave solo).
     return normalizePreset({
       id: "factory-" + id, name: name, description: description,
-      factory: true, master: master, pedals: pedals
+      factory: true, master: master, pedals: pedals, icon: icon
     });
   }
   function ready(preset, key, amount, params) {
@@ -199,6 +206,17 @@
       }), "wah", 0.3, { park: 0.5 })
   ];
 
+  var FACTORY_ICONS = {
+    "factory-vintage-strat": "overdrive", "factory-jimi-strat": "fuzz",
+    "factory-classic-rock-les-paul": "overdrive", "factory-purple-rain": "chorus",
+    "factory-purple-rain-solo": "distortion", "factory-grunge": "distortion",
+    "factory-acoustic": "compressor", "factory-john-mayer": "compressor",
+    "factory-rage": "wah", "factory-tool": "distortion"
+  };
+  FACTORY_PRESETS.forEach(function (p) {
+    if (FACTORY_ICONS[p.id]) p.icon = FACTORY_ICONS[p.id];
+  });
+
   function isFactoryId(id) {
     return FACTORY_PRESETS.some(function (p) { return p.id === id; });
   }
@@ -289,6 +307,7 @@
   var api = {
     PEDAL_KEYS: PEDAL_KEYS, CAB_TYPES: CAB_TYPES,
     PEDAL_PARAMS: PEDAL_PARAMS, DEFAULT_AMOUNTS: DEFAULT_AMOUNTS,
+    DEFAULT_ICON: DEFAULT_ICON, FACTORY_ICONS: FACTORY_ICONS,
     STORAGE_KEY: STORAGE_KEY, FACTORY_PRESETS: FACTORY_PRESETS,
     normalizePreset: normalizePreset, isFactoryId: isFactoryId,
     loadUserPresets: loadUserPresets, storeUserPresets: storeUserPresets,

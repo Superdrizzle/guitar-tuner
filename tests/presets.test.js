@@ -154,3 +154,24 @@ test("corrupt storage loads as empty, never throws", () => {
   storage.setItem(Presets.STORAGE_KEY, '{"not":"array"}');
   assert.deepStrictEqual(Presets.loadUserPresets(storage), []);
 });
+
+test("preset icons: factory assigned, roundtrip, legacy derived", () => {
+  for (const p of Presets.FACTORY_PRESETS)
+    assert.ok(Presets.PEDAL_KEYS.includes(p.icon), p.name + " icon " + p.icon);
+  const byName = Object.fromEntries(Presets.FACTORY_PRESETS.map(p => [p.name, p]));
+  assert.strictEqual(byName["Jimi-Style Strat"].icon, "fuzz");
+  assert.strictEqual(byName["Purple Rain"].icon, "chorus");
+  assert.strictEqual(byName["Rage Against the Machine Style"].icon, "wah");
+  const storage = fakeStorage();
+  const saved = Presets.saveUserPreset(storage,
+    { name: "Icon test", icon: "delay", pedals: { delay: { on: true, amount: 0.5 } } });
+  assert.strictEqual(saved.icon, "delay");
+  assert.strictEqual(Presets.loadUserPresets(storage)[0].icon, "delay");
+  const exported = Presets.exportPresets([saved]);
+  assert.strictEqual(Presets.importPresets(exported, [])[0].icon, "delay");
+  // legacy preset with no icon: first on-pedal wins; bogus icon rejected
+  assert.strictEqual(Presets.normalizePreset(
+    { name: "Old", pedals: { chorus: { on: true, amount: 0.4 } } }).icon, "chorus");
+  assert.strictEqual(Presets.normalizePreset(
+    { name: "Bad", icon: "rocket", pedals: {} }).icon, Presets.DEFAULT_ICON);
+});
