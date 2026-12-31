@@ -23,8 +23,6 @@ m=m.resize((300,300),Image.LANCZOS)
 fg.paste(inner,(66,66),m)
 save(fg,f"{ROOT}/app/src/main/res/drawable-nodpi/ic_launcher_foreground_pick.png")
 # docs icons
-save(icon.resize((512,512),Image.LANCZOS),f"{ROOT}/docs/icon.png")
-save(icon.resize((512,512),Image.LANCZOS),f"{ROOT}/docs/icon-512.png")
 save(icon.resize((1024,1024),Image.LANCZOS),f"{ROOT}/docs/branding/logo.png")
 save(icon.resize((512,512),Image.LANCZOS),f"{ROOT}/docs/branding/icon-512.png")
 

@@ -4,7 +4,8 @@
 # Env: JAVA_HOME, ANDROID_HOME (sdk with platforms/android-35, build-tools/35.0.0)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-VERSION="${1:-0.1.1}"
+VERSION="${1:-$(grep -o 'versionName "[^"]*"' app/build.gradle | cut -d'"' -f2)}"
+VERSION_CODE="$(grep -o 'versionCode [0-9]*' app/build.gradle | grep -o '[0-9]*')"
 BT="$ANDROID_HOME/build-tools/35.0.0"
 AJ="$ANDROID_HOME/platforms/android-35/android.jar"
 WORK="$(mktemp -d)"
@@ -14,7 +15,7 @@ sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<ma
 "$BT/aapt2" compile --dir app/src/main/res -o "$WORK/compiled/res.zip"
 "$BT/aapt2" link -o "$WORK/base.apk" -I "$AJ" --manifest "$WORK/AndroidManifest.xml" \
   -A app/src/main/assets "$WORK/compiled/res.zip" \
-  --min-sdk-version 26 --target-sdk-version 35 --version-code 18 --version-name "$VERSION"
+  --min-sdk-version 26 --target-sdk-version 35 --version-code "$VERSION_CODE" --version-name "$VERSION"
 javac -encoding UTF-8 -source 17 -target 17 -cp "$AJ" -d "$WORK/classes" $(find app/src/main/java -name "*.java")
 "$BT/d8" --lib "$AJ" --min-api 26 --output "$WORK/dex" $(find "$WORK/classes" -name "*.class")
 cp "$WORK/dex/classes.dex" "$WORK/classes.dex"

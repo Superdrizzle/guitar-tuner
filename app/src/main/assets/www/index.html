@@ -8,12 +8,12 @@
 </head>
 <body>
 <nav id="rail">
-  <button data-rail="tuner" title="Tuner">🎯</button>
-  <button data-rail="metroCard" title="Metronome">🕰</button>
-  <button data-rail="inputCard" title="Input">🎚</button>
-  <button data-rail="recorder" title="Recorder">⏺</button>
-  <button data-rail="looperCard" title="Looper">🔁</button>
-  <button data-rail="cabs" title="Cabinets">🔊</button>
+  <button data-rail="tuner" title="Tuner" aria-label="Tuner">🎯</button>
+  <button data-rail="metroCard" title="Metronome" aria-label="Metronome">🕰</button>
+  <button data-rail="inputCard" title="Input" aria-label="Input">🎚</button>
+  <button data-rail="recorder" title="Recorder" aria-label="Recorder">⏺</button>
+  <button data-rail="looperCard" title="Looper" aria-label="Looper">🔁</button>
+  <button data-rail="cabs" title="Cabinets" aria-label="Cabinets">🔊</button>
 </nav>
 <header>
   <h1>🎸 Guitar Tuner</h1>
@@ -24,10 +24,10 @@
   <label for="inputSelect">Audio input</label>
   <div class="row">
     <select id="inputSelect"><option value="">Default microphone</option></select>
-    <button id="refreshInputs" type="button">↻</button>
+    <button id="refreshInputs" type="button" aria-label="Refresh audio inputs">↻</button>
   </div>
   <p class="hint">Plug in a USB interface for digital guitar input, or use the phone mic for acoustic. Pick an input and it switches automatically.</p>
-  <p id="status" class="status">Tuner on — opening microphone…</p>
+  <p id="status" class="status" aria-live="polite">Tuner on — opening microphone…</p>
 </section>
 
 <section class="card tuner">
@@ -38,7 +38,7 @@
   <div id="freq" class="freq">0.0 Hz</div>
   <div class="meter"><div class="center"></div><div id="needle"></div></div>
   <div class="meterLabels"><span>♭ flat</span><span id="cents">0 cents</span><span>sharp ♯</span></div>
-  <div id="inTune" class="inTune">Play a string…</div>
+  <div id="inTune" class="inTune" aria-live="polite">Play a string…</div>
   <div class="strings" id="strings"></div>
   <label for="tuningSelect" class="tuningLabel">Tuning</label>
   <select id="tuningSelect"></select>
@@ -94,7 +94,7 @@
   </div>
   <label for="backingSpeed" class="tuningLabel">Backing speed <span id="backingSpeedLabel">1.00×</span></label>
   <input id="backingSpeed" type="range" min="50" max="150" value="100">
-  <p id="loopStatus" class="status">Record a loop or load a backing track.</p>
+  <p id="loopStatus" class="status" aria-live="polite">Record a loop or load a backing track.</p>
 </section>
 
 <section class="card" id="pedalCard">

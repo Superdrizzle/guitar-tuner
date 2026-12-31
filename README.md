@@ -4,7 +4,9 @@
 
 **Plug in. Tune up. Play loud.** Guitar tuner, recorder and simulated pedalboard — an open source Android app (APK) for tuning, recording and playing guitar through digital input or microphone.
 
-**[⬇ Download the latest APK](https://github.com/Superdrizzle/guitar-tuner/releases/latest)** · Android 8.0+ · MIT
+[![Release](https://img.shields.io/github/v/release/Superdrizzle/guitar-tuner)](https://github.com/Superdrizzle/guitar-tuner/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-green.svg)
+
+**[⬇ Download the latest APK](https://github.com/Superdrizzle/guitar-tuner/releases/latest)** — tap the APK to install; future updates come from inside the app.
 
 ## 🎬 Demo — Plug in. Tune up. Play loud.
 
@@ -17,13 +19,14 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 - 🎤 **Microphone mode** — tune and record acoustic guitar with the phone mic, no cables needed
 - ⏺️ **Recorder** — record your playing (pedal sound included) and play it back
 - 🔁 **Looper / backing track** — record a loop through your pedal chain (free length or 1/2/4/8 bars synced to metronome BPM, with count-in and optional click), overdub layers, undo last layer, clear, save the mix as WAV; or load an MP3/WAV backing track and loop it at 0.5–1.5× speed
-- 🎛️ **Pedals** — Compressor, Overdrive, Distortion, Chorus and Delay for digital input, switch by icon
+- 🎛️ **11 pedals** — noise gate, compressor, overdrive, distortion, fuzz, harmonizer, synth, chorus, delay, reverb and cab sim (3 classic cabinets), switch by icon
+- 🕰️ **Metronome** — tap tempo, 40–220 BPM, beats/bar, practice timer
 - 🎼 **Alternate tunings** — Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
 - ⬆️ **Easy updates** — the app checks GitHub Releases and offers one-tap download
 
 ## Status
 
-✅ v0.8.0 — backing-track looper (record/overdub/undo, bar-synced lengths, count-in, WAV export, backing-file player). Black pick / cyan waveform icon, grey-glass branding, tuner, recorder, pedalboard, alternate tunings and in-app updates. v0.7.1 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
+✅ v0.8.1 — repo cleanup + accessibility labels, no audio changes. v0.8.0 added the backing-track looper and remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 
@@ -32,7 +35,19 @@ Requires JDK 17 and Android SDK 35.
 ```sh
 gradle assembleDebug
 # app/build/outputs/apk/debug/app-debug.apk
+node tests/looper.test.js   # unit tests, no dependencies
 ```
+
+Releases are built by the **Build and release APK** GitHub Actions workflow (manual dispatch with a version, or push a `v*` tag). `scripts/build-apk.sh` is a manual fallback for environments where Gradle can't run; it reads the version from `app/build.gradle`.
+
+## Project layout
+
+- `app/src/main/java/` — Android WebView shell (mic permission, file download)
+- `app/src/main/assets/www/` — the app: `app.js` (tuner/recorder/metronome/updates), `pitch.js` (YIN pitch detection), `pedals.js` (pedal DSP), `looper.js`, `index.html`, `style.css`
+- `tests/` — Node unit tests
+- `docs/branding/` — logo/banner/social assets + generator
+
+Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 The tuner/recorder UI lives in `app/src/main/assets/www/` (pitch detection in `pitch.js`, YIN-style), wrapped by a small Android WebView shell that grants microphone access. Audio input selection uses the standard media-devices API, so USB/digital interfaces and the built-in microphone both show up in the picker.
 
