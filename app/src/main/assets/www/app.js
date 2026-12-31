@@ -4,6 +4,7 @@
   var ctx = null, stream = null, analyser = null, raf = null;
   var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
   var smoothed = 0, tunerPaused = false, tunerEnabled = true, board = null, monitorOn = false;
+  var sourceNode = null, userPickedInput = false, openingInput = false, autoInput1Tried = false;
 
   // Tuning menu + string buttons + reference tones
   var currentStrings = Pitch.STRINGS;
@@ -54,18 +55,23 @@
   async function refreshInputs() {
     try {
       var devices = await navigator.mediaDevices.enumerateDevices();
-      var inputs = devices.filter(function (d) { return d.kind === "audioinput"; });
+      // Real inputs only: empty/pseudo deviceIds (pre-permission list,
+      // "default"/"communications") made "Audio input 1" unselectable.
+      var inputs = AudioInputLogic.normalizeInputs(devices);
       var sel = $("inputSelect"), current = sel.value;
       sel.innerHTML = '<option value="">Default microphone</option>';
-      inputs.forEach(function (d, i) {
+      inputs.forEach(function (d) {
         var o = document.createElement("option");
         o.value = d.deviceId;
-        o.textContent = d.label || ("Audio input " + (i + 1));
+        o.textContent = d.label;
         sel.appendChild(o);
       });
-      sel.value = current;
-      if (inputs.length > 1) setStatus(inputs.length + " inputs found — pick your digital/USB input or mic.");
-    } catch (e) { /* labels need permission first; defaults still work */ }
+      // Keep the user's pick; if it vanished (USB re-enumerated) or
+      // none was made yet, Audio input 1 (first real input) is default.
+      sel.value = AudioInputLogic.pickSelection(inputs, userPickedInput ? current : "");
+      if (inputs.length > 1 && !stream) setStatus(inputs.length + " inputs found \u2014 pick your digital/USB input or mic.");
+      return inputs;
+    } catch (e) { return []; /* labels need permission first; defaults still work */ }
   }
   $("refreshInputs").addEventListener("click", refreshInputs);
   if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
@@ -75,37 +81,61 @@
 
   async function start() {
     ensureCtx();
-    stopStream();
-    var deviceId = $("inputSelect").value;
-    var audio = {
-      echoCancellation: false, noiseSuppression: false, autoGainControl: false,
-      channelCount: 1, latency: { ideal: 0 }
-    };
-    if (deviceId) audio.deviceId = { exact: deviceId };
+    if (openingInput) return;
+    openingInput = true;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: audio });
-    } catch (e) {
-      setStatus("Couldn't open that input (" + e.name + "). Try the default microphone.");
-      return;
-    }
-    var source = ctx.createMediaStreamSource(stream);
-    if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
-    source.connect(board.input);
-    analyser = ctx.createAnalyser();
-    analyser.fftSize = 2048;
-    analyser.smoothingTimeConstant = 0;
-    source.connect(analyser);
-    $("recordBtn").disabled = false;
-    var track = stream.getAudioTracks()[0];
-    var latMs = Math.round(((ctx.outputLatency || ctx.baseLatency || 0)) * 1000);
-    setStatus("Listening: " + (track && track.label ? track.label : "microphone") +
-      (latMs ? " · output latency ~" + latMs + " ms" : "") +
-      " · wired headphones = least lag (Bluetooth adds 100-300 ms)");
-    refreshInputs();
-    cancelAnimationFrame(raf);
-    loop();
+      // Learn real deviceIds first so Audio input 1 can be the default
+      // (the pre-permission list has empty ids). After permission is
+      // granted this also heals a stale saved selection.
+      if (!userPickedInput) await refreshInputs();
+      var deviceId = $("inputSelect").value;
+      stopStream();
+      var opened;
+      try {
+        opened = await AudioInputLogic.openInput(navigator.mediaDevices, deviceId);
+      } catch (e) {
+        setStatus("Couldn't open audio input (" + (e && e.name || e) +
+          "). Check mic permission / USB connection, then tap Refresh inputs.");
+        return;
+      }
+      stream = opened.stream;
+      if (sourceNode) { try { sourceNode.disconnect(); } catch (e) {} }
+      sourceNode = ctx.createMediaStreamSource(stream);
+      if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
+      sourceNode.connect(board.input);
+      if (analyser) { try { analyser.disconnect(); } catch (e) {} }
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 2048;
+      analyser.smoothingTimeConstant = 0;
+      sourceNode.connect(analyser);
+      $("recordBtn").disabled = false;
+      var track = stream.getAudioTracks()[0];
+      if (track) track.onended = function () {
+        setStatus("Audio input disconnected \u2014 reconnect it and tap Refresh inputs.");
+        refreshInputs();
+      };
+      var latMs = Math.round(((ctx.outputLatency || ctx.baseLatency || 0)) * 1000);
+      setStatus("Listening: " + (track && track.label ? track.label : "microphone") +
+        (opened.fellBack ? " (fallback settings)" : "") +
+        (latMs ? " \u00b7 output latency ~" + latMs + " ms" : "") +
+        " \u00b7 wired headphones = least lag (Bluetooth adds 100-300 ms)");
+      var inputs = await refreshInputs();
+      // Audio input 1 is the default: if permission just revealed real
+      // deviceIds and we opened a different default device, reopen on
+      // input 1 once (never overrides a manual pick).
+      var settings = track && track.getSettings ? track.getSettings() : {};
+      if (!userPickedInput && !autoInput1Tried && inputs.length &&
+          $("inputSelect").value && settings.deviceId &&
+          $("inputSelect").value !== settings.deviceId) {
+        autoInput1Tried = true;
+        openingInput = false;
+        return start();
+      }
+      cancelAnimationFrame(raf);
+      loop();
+    } finally { openingInput = false; }
   }
-  $("inputSelect").addEventListener("change", start);
+  $("inputSelect").addEventListener("change", function () { userPickedInput = true; start(); });
 
   function stopStream() {
     if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
@@ -380,7 +410,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.13.1';
+  var APP_VERSION='0.13.2';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);

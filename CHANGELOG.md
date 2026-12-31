@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.13.2
+- Audio input 1 fix: input list now drops empty/pseudo deviceIds (pre-permission enumeration made "Audio input 1" unselectable, same value as Default), Audio input 1 (first real input) is the default and a stale USB deviceId heals to it instead of a dead selection. Opening an input uses a fallback chain — exact device with mono/zero-latency, exact device plain, ideal device, default, bare — so a rejected channel/latency request or re-enumerated USB id no longer kills the input; status names the actual device and notes fallback settings. Old source/analyser nodes disconnected on switch; disconnects reported. Lag settings unchanged on the first attempt.
+
 ## v0.13.1
 - Phone cabinet selection: obvious 🔊 Cabs button in the Pedals card (current cabinet named underneath) opens the 15-cab image selector; tap a cab to load it, ← Back to pedals returns. Preset loads and cab taps keep the button label, card highlight and aria-pressed in sync. Tablet left-rail Cabs unchanged.
 

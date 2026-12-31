@@ -57,5 +57,6 @@ test("hot loop has no per-sample exp/log/tauCoeff/alloc patterns", () => {
   assert.ok(sampleLoop.indexOf("Math.exp(") > sampleLoop.indexOf("if(ctrl16)"));
   const app = fs.readFileSync("app/src/main/assets/www/app.js", "utf8");
   assert.ok(app.includes('latencyHint: "interactive"'));
-  assert.ok(app.includes("echoCancellation: false"));
+  const input = fs.readFileSync("app/src/main/assets/www/input.js", "utf8");
+  assert.ok(input.includes("echoCancellation: false")); // constraints live in input.js since v0.13.2
 });
