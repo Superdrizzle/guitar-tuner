@@ -32,14 +32,39 @@ test("JS: denial shows exact Settings steps; grant retries once; refresh retries
   assert.match(a, /if \(stream\) refreshInputs\(\); else start\(\);/);
 });
 
-test("openInput stops after ONE NotAllowedError (no re-prompt loop)", async () => {
-  let calls = 0;
-  const md = { getUserMedia: async () => {
-    calls++;
+test("openInput: exact-device NotAllowed -> ideal/default opens (mic allowed, input 1 blocked)", async () => {
+  // Caitlyn v0.13.3: Microphone allowed, Audio input 1 blocked.
+  // Exact deviceId NotAllowed must not stop the fallback.
+  const seen = [];
+  const md = { getUserMedia: async (c) => {
+    seen.push(c.audio === true ? "bare" :
+      c.audio.deviceId && c.audio.deviceId.exact ? "exact" :
+      c.audio.deviceId && c.audio.deviceId.ideal ? "ideal" : "default");
+    if (seen[seen.length - 1] === "exact" || seen[seen.length - 1] === "ideal") {
+      const e = new Error("blocked"); e.name = "NotAllowedError"; throw e;
+    }
+    return { id: "default-stream" };
+  } };
+  const r = await openInput(md, "usb1");
+  assert.strictEqual(r.stream.id, "default-stream");
+  assert.strictEqual(r.deviceBlocked, true);
+  assert.deepStrictEqual(seen, ["exact", "ideal", "default"]);
+});
+
+test("openInput: genuine denial tries each category once, no re-prompt loop", async () => {
+  const seen = [];
+  const md = { getUserMedia: async (c) => {
+    seen.push(c.audio === true ? "bare" :
+      c.audio.deviceId && c.audio.deviceId.exact ? "exact" :
+      c.audio.deviceId && c.audio.deviceId.ideal ? "ideal" : "default");
     const e = new Error("denied"); e.name = "NotAllowedError"; throw e;
   } };
   await assert.rejects(openInput(md, "usb1"), /denied/);
-  assert.strictEqual(calls, 1);
+  assert.deepStrictEqual(seen, ["exact", "ideal", "default", "bare"]);
+  // Default-only open: one default ask + one bare ask, then stop.
+  seen.length = 0;
+  await assert.rejects(openInput(md, ""), /denied/);
+  assert.deepStrictEqual(seen, ["default", "bare"]);
 });
 
 test("openInput still falls back on OverconstrainedError", async () => {

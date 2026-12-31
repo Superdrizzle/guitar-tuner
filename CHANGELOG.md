@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.13.4
+- Audio input 1 blocked despite Microphone permission allowed: Android WebView can return NotAllowedError for one specific USB/digital deviceId while the default input opens fine, and v0.13.3 stopped after the first NotAllowedError, blocking the fallback. Now a device-specific NotAllowed skips exact -> ideal (closest match to input 1) -> default -> bare, each category tried once (genuine permission denial still cannot re-prompt in a loop), status says the selected input was blocked by the device and names the input actually opened, and the auto-retry of input 1 no longer fights a device-blocked fallback. Permission steps are shown only when the default input is denied too.
+
 ## v0.13.3
 - Microphone permission fix ("couldn't open audio input — not allowed"): the page auto-started and called getUserMedia while the Android permission dialog was still up, the shell asked for permission a second time (Android auto-denies that), and every fallback attempt re-asked. Now: one system dialog at a time, WebView permission requests queued and granted audio-capture-only, page retries opening the input once on grant, denial shows exact steps (Settings > Apps > Guitar Tuner > Permissions > Microphone > Allow, then tap ↻), and getUserMedia stops after one NotAllowedError instead of re-prompting. Either input (default or Audio input 1) works once allowed.
 

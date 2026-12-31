@@ -72,22 +72,55 @@
     return attempts;
   }
 
-  // Try each attempt until one opens. Resolves {stream, attempt,
-  // fellBack}; rejects with the last error only if every attempt fails.
+  // Category of an attempt, for NotAllowed handling below.
+  function attemptKind(c) {
+    if (c.audio === true) return "bare";
+    var d = c.audio && c.audio.deviceId;
+    if (d && d.exact) return "exact";
+    if (d && d.ideal) return "ideal";
+    return "default";
+  }
+
+  // Try attempts until one opens. Resolves {stream, attempt, fellBack,
+  // deviceBlocked}; rejects with the last error only if all fail.
+  //
+  // NotAllowedError is NOT always a permission denial: Android
+  // WebView can return it for one specific (USB/digital) deviceId
+  // while the default input opens fine and Microphone permission is
+  // already allowed (Caitlyn, v0.13.3: "Microphone is allowed in
+  // permissions, audio 1 input is being blocked"). Stopping after
+  // the first NotAllowed (v0.13.3) therefore blocked the fallback
+  // that would have worked. Now a device-specific NotAllowed skips
+  // to the next category -- exact -> ideal (closest match to input
+  // 1) -> default -> bare -- trying each category at most once, so
+  // a genuine permission denial still cannot re-prompt in a loop
+  // (max 4 asks, one per category), and permission steps are only
+  // shown when the default input is denied too.
   async function openInput(mediaDevices, deviceId) {
     var attempts = buildAttempts(deviceId), lastErr = null;
+    var deviceBlocked = false;
     for (var i = 0; i < attempts.length; i++) {
       try {
         var stream = await mediaDevices.getUserMedia(attempts[i]);
-        return { stream: stream, attempt: i, fellBack: i > 0 };
+        return { stream: stream, attempt: i, fellBack: i > 0,
+                 deviceBlocked: deviceBlocked };
       } catch (e) {
         lastErr = e;
-        // Permission denied will not change between attempts: stop
-        // after ONE ask instead of re-prompting for every fallback
-        // (repeated WebView permission requests get auto-denied).
-        if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) break;
+        if (e && (e.name === "NotAllowedError" || e.name === "SecurityError")) {
+          var kind = attemptKind(attempts[i]);
+          if (kind === "exact" || kind === "ideal") deviceBlocked = true;
+          // Skip remaining attempts of this category; try the next
+          // category once. No next category = truly denied.
+          var next = -1;
+          for (var j = i + 1; j < attempts.length; j++) {
+            if (attemptKind(attempts[j]) !== kind) { next = j; break; }
+          }
+          if (next < 0) break;
+          i = next - 1;
+        }
       }
     }
+    if (lastErr) lastErr.deviceBlocked = deviceBlocked;
     throw lastErr || new Error("getUserMedia unavailable");
   }
 

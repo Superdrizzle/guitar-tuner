@@ -130,7 +130,9 @@
       };
       var latMs = Math.round(((ctx.outputLatency || ctx.baseLatency || 0)) * 1000);
       setStatus("Listening: " + (track && track.label ? track.label : "microphone") +
-        (opened.fellBack ? " (fallback settings)" : "") +
+        (opened.deviceBlocked
+          ? " (selected input was blocked by the device \u2014 opened this input instead; Microphone permission is not the issue)"
+          : opened.fellBack ? " (fallback settings)" : "") +
         (latMs ? " \u00b7 output latency ~" + latMs + " ms" : "") +
         " \u00b7 wired headphones = least lag (Bluetooth adds 100-300 ms)");
       var inputs = await refreshInputs();
@@ -138,7 +140,7 @@
       // deviceIds and we opened a different default device, reopen on
       // input 1 once (never overrides a manual pick).
       var settings = track && track.getSettings ? track.getSettings() : {};
-      if (!userPickedInput && !autoInput1Tried && inputs.length &&
+      if (!userPickedInput && !autoInput1Tried && !opened.deviceBlocked && inputs.length &&
           $("inputSelect").value && settings.deviceId &&
           $("inputSelect").value !== settings.deviceId) {
         autoInput1Tried = true;
@@ -424,7 +426,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.13.3';
+  var APP_VERSION='0.13.4';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
