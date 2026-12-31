@@ -4,14 +4,13 @@
 **One-liner:** Open-source tuner, recorder & pedalboard for Android — digital input or microphone.
 
 ## Logo
-Guitar pick outline holding a tuner gauge (needle dead-center, amber tip) over six strings, on grey frosted glass. `icon.png` / `icon-512.png`, banner `banner.png`, promo `promo-30s.mp4`.
+Matte black guitar pick with a single cyan tuning waveform across it, on clean light grey glass. No text in the icon. Assets in `docs/branding/`: `logo.png`, `icon-512.png`, `banner.png`, `social-banner.png`, `brand-board.png`.
 
 ## Palette
-- Charcoal glass `#26292E` → `#14161A` gradient
-- Silver `#E8E8EE` (primary line/text)
-- Muted grey `#9AA0A8` (secondary text)
-- Amber `#FFB054` (single accent: needle tip, highlights — use sparingly)
-- Pedal-on green `#7EE787` (status dots only)
+- Pick Black `#121416` (pick, headlines)
+- Waveform Cyan `#00BEDD` (single accent: waveform, highlights)
+- Grey Glass `#E6EBEC` → `#CDD5D8` gradient (backgrounds)
+- Slate `#464E54` (secondary text)
 
 ## Type
 Geometric/humanist sans (Inter in-app feel; DejaVu Sans in generated assets). Headlines bold, tight. String labels always `E A D G B e` — no octave numbers.
@@ -20,6 +19,6 @@ Geometric/humanist sans (Inter in-app feel; DejaVu Sans in generated assets). He
 Short, confident, musician-first. "Plug in. Tune up. Play loud." Features named plainly: Compressor, Overdrive, Distortion, Chorus, Delay.
 
 ## Usage
-- Icon on dark/grey only; never recolor the amber accent.
-- Banner: icon left, name + tagline right.
-- Promo/social: vertical 720×1568, grey glass, amber caption accents.
+- Icon on light grey glass only; never recolor the pick or waveform.
+- Banner: icon left, name + cyan waveform + tagline right.
+- Keep the waveform thin and single — no extra strings, gauges or text in the icon.

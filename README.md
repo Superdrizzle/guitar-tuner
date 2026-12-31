@@ -1,4 +1,4 @@
-![Guitar Tuner](docs/banner.svg)
+![Guitar Tuner](docs/branding/banner.png)
 
 # Guitar Tuner 🎸
 
@@ -22,7 +22,7 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 
 ## Status
 
-✅ v0.3.0 — tuner, recorder, pedalboard, alternate tunings and in-app updates. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [BRANDING.md](BRANDING.md).
+✅ v0.7.1 — black pick / cyan waveform icon and matching grey-glass branding. Tuner, recorder, pedalboard, alternate tunings and in-app updates. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 

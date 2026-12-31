@@ -1,20 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="640" viewBox="0 0 1600 640">
   <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-    <stop offset="0" stop-color="#26292E"/><stop offset="1" stop-color="#14161A"/>
+    <stop offset="0" stop-color="#F6F8F9"/><stop offset="1" stop-color="#CDD5D8"/>
   </linearGradient></defs>
-  <rect width="1280" height="400" fill="url(#g)"/>
-  <g transform="translate(90,45)" fill="none" stroke="#E8E8EE" stroke-width="5" stroke-linecap="round">
-    <path d="M155 10 C60 10 15 70 30 150 C45 235 110 300 155 300 C200 300 265 235 280 150 C295 70 250 10 155 10 Z"/>
-    <path d="M70 130 A95 95 0 0 1 240 130" stroke-width="4"/>
-    <line x1="155" y1="42" x2="155" y2="130"/>
-    <g stroke-width="3.5">
-      <line x1="115" y1="155" x2="115" y2="272"/><line x1="135" y1="155" x2="135" y2="288"/>
-      <line x1="155" y1="155" x2="155" y2="295"/><line x1="175" y1="155" x2="175" y2="288"/>
-      <line x1="195" y1="155" x2="195" y2="272"/>
-    </g>
+  <rect width="1600" height="640" fill="url(#g)"/>
+  <g transform="translate(72,70)">
+    <rect width="500" height="500" rx="110" fill="#E9ECEC"/>
+    <path d="M250 105 C140 105 82 168 96 258 C110 350 185 445 250 445 C315 445 390 350 404 258 C418 168 360 105 250 105 Z" fill="#121416"/>
+    <path d="M105 275 H175 Q200 275 215 245 Q230 275 250 275 Q272 275 288 238 Q304 275 325 275 Q345 275 358 255 Q370 275 395 275" fill="none" stroke="#00BEDD" stroke-width="6" stroke-linecap="round"/>
   </g>
-  <circle cx="245" cy="87" r="7" fill="#FFB054"/>
-  <text x="480" y="165" font-family="sans-serif" font-size="82" font-weight="bold" fill="#F5F5F8">Guitar Tuner</text>
-  <text x="483" y="225" font-family="sans-serif" font-size="40" font-weight="bold" fill="#FFB054">Plug in. Tune up. Play loud.</text>
-  <text x="483" y="282" font-family="sans-serif" font-size="30" fill="#C8CBD2">Open-source tuner, recorder &amp; pedalboard for Android</text>
+  <text x="650" y="215" font-family="sans-serif" font-size="108" font-weight="bold" fill="#121416">Guitar Tuner</text>
+  <path d="M655 300 H900 Q960 300 1010 262 Q1060 300 1130 300 Q1200 300 1250 275 Q1300 300 1520 300" fill="none" stroke="#00BEDD" stroke-width="7" stroke-linecap="round"/>
+  <text x="650" y="405" font-family="sans-serif" font-size="52" font-weight="bold" fill="#0A7896">Plug in. Tune up. Play loud.</text>
+  <text x="650" y="480" font-family="sans-serif" font-size="37" fill="#464E54">Tuner · recorder · pedalboard for Android</text>
 </svg>
