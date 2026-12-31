@@ -161,7 +161,7 @@
     ["chorus", "Chorus", 45, "Detuned shimmer, thicker clean tone"],
     ["delay", "Delay", 45, "Echo repeats that fade out"],
     ["reverb", "Reverb", 50, "Hall reverb — amount sets size and mix"],
-    ["cab", "Cab Sim", 60, "Speaker cabinet — makes distortion sound like a real amp"]
+    ["cab", "Cab Sim", 60, "Modeled speaker cabinet — slider is darkness to brightness"]
   ];
   var pedalState = {}, selectedPedal = 0;
   PEDAL_DEFS.forEach(function (d) { pedalState[d[0]] = { on: false, amount: d[2] }; });
@@ -312,7 +312,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.8.1';
+  var APP_VERSION='0.9.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);

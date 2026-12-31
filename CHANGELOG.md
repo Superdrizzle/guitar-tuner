@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.9.0
+- Pedal/cabinet quality pass: proper 4x FIR oversampling on overdrive/distortion/fuzz, sample-rate-scaled coefficients everywhere, smoothed on/off + amounts, level-matched outputs, soft-knee limiter.
+- Reverb upgraded to Freeverb-style 8-comb/4-allpass; synth pitch tracking via autocorrelation; gate hysteresis/hold; delay saturated feedback.
+- Cabinets: 5 modeled cabs (Twin 2x12, AC30 2x12, Greenback 4x12, 1x12 combo, 4x12 slant) as multi-resonator cascades, full-wet, slider = darkness to brightness. Models, not captured IRs — see docs/PEDALS-CABINETS.md.
+
 ## v0.8.1
 - Repo cleanup: accurate README (11 pedals, metronome), CONTRIBUTING, issue/PR templates, duplicate branding files removed, build script reads version from Gradle.
 - Accessibility: aria labels on rail/refresh buttons, live regions for status lines. No audio changes.

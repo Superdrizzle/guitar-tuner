@@ -19,14 +19,14 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 - 🎤 **Microphone mode** — tune and record acoustic guitar with the phone mic, no cables needed
 - ⏺️ **Recorder** — record your playing (pedal sound included) and play it back
 - 🔁 **Looper / backing track** — record a loop through your pedal chain (free length or 1/2/4/8 bars synced to metronome BPM, with count-in and optional click), overdub layers, undo last layer, clear, save the mix as WAV; or load an MP3/WAV backing track and loop it at 0.5–1.5× speed
-- 🎛️ **11 pedals** — noise gate, compressor, overdrive, distortion, fuzz, harmonizer, synth, chorus, delay, reverb and cab sim (3 classic cabinets), switch by icon
+- 🎛️ **11 pedals** — noise gate, compressor, overdrive, distortion, fuzz, harmonizer, synth, chorus, delay, reverb and cab sim (5 modeled cabinets), switch by icon
 - 🕰️ **Metronome** — tap tempo, 40–220 BPM, beats/bar, practice timer
 - 🎼 **Alternate tunings** — Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
 - ⬆️ **Easy updates** — the app checks GitHub Releases and offers one-tap download
 
 ## Status
 
-✅ v0.8.1 — repo cleanup + accessibility labels, no audio changes. v0.8.0 added the backing-track looper and remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
+✅ v0.9.0 — pedal/cabinet quality pass: FIR-oversampled drives, Freeverb reverb, modeled 5-cabinet cascade, level matching. v0.8.1 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 
@@ -53,7 +53,7 @@ The tuner/recorder UI lives in `app/src/main/assets/www/` (pitch detection in `p
 
 ## Credits
 
-Pedal DSP is inspired by [ToobAmp](https://github.com/rerdavies/ToobAmp) by Robin E. R. Davies (MIT) — CE-2-style chorus with bucket-brigade smoothing, damped-feedback delay, and oversampled gain stages, reimplemented for Web Audio (AudioWorklet) since ToobAmp itself is native LV2 for Raspberry Pi/PiPedal.
+Pedal DSP is inspired by [ToobAmp](https://github.com/rerdavies/ToobAmp) by Robin E. R. Davies (MIT) — CE-2-style chorus, damped-feedback delay, Freeverb-style reverb and oversampled gain stages, reimplemented for Web Audio (AudioWorklet) since ToobAmp itself is native LV2 for Raspberry Pi/PiPedal. Cabinets are physical-style models, not captured IRs. Full audit, sources and licenses: [docs/PEDALS-CABINETS.md](docs/PEDALS-CABINETS.md).
 
 ## License
 
