@@ -148,23 +148,46 @@
     chorus: '<svg viewBox="0 0 48 48"><path d="M4 16c5-7 10-7 15 0s10 7 15 0 7-5 10-2"/><path d="M4 27c5-7 10-7 15 0s10 7 15 0 7-5 10-2" opacity=".65"/><path d="M4 38c5-7 10-7 15 0s10 7 15 0 7-5 10-2" opacity=".35"/></svg>',
     delay: '<svg viewBox="0 0 48 48"><circle cx="10" cy="24" r="5"/><circle cx="24" cy="24" r="4" opacity=".7"/><circle cx="36" cy="24" r="3" opacity=".45"/><circle cx="44" cy="24" r="2" opacity=".25"/></svg>',
     reverb: '<svg viewBox="0 0 48 48"><circle cx="14" cy="24" r="4"/><path d="M22 14a14 14 0 0 1 0 20M30 8a22 22 0 0 1 0 32" opacity=".7"/></svg>',
+    wah: '<svg viewBox="0 0 48 48"><path d="M10 38 30 8h8L24 38z"/><path d="M8 42h32"/></svg>',
+    vibe: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="6"/><path d="M24 6a18 18 0 0 1 13 8M24 42a18 18 0 0 1-13-8M42 24a18 18 0 0 1-8 13M6 24a18 18 0 0 1 8-13"/></svg>',
+    eq: '<svg viewBox="0 0 48 48"><path d="M12 8v32M24 8v32M36 8v32"/><circle cx="12" cy="30" r="4"/><circle cx="24" cy="16" r="4"/><circle cx="36" cy="24" r="4"/></svg>',
     cab: '<svg viewBox="0 0 48 48"><rect x="8" y="6" width="32" height="36" rx="3"/><circle cx="24" cy="28" r="9"/><circle cx="24" cy="28" r="3"/><circle cx="24" cy="13" r="3"/></svg>'
   };
   var PEDAL_DEFS = [
     ["gate", "Noise Gate", 40, "Kills hiss and hum between notes"],
     ["compressor", "Compressor", 45, "Evens out pick attack, adds sustain"],
+    ["wah", "Wah", 55, "Auto-wah — amount is sweep sensitivity (low = parked filter), Park is treadle position",
+      [["park", "Park position", 50]]],
     ["overdrive", "Overdrive", 45, "Warm, soft clipping — tube-style grit"],
     ["distortion", "Distortion", 55, "Hard clipping — heavy crunch"],
     ["fuzz", "Fuzz", 60, "Thick saturated square-wave fuzz"],
-    ["harmonizer", "Harmonizer", 71, "Adds a harmony note — slider sets interval (71 = +5 semitones, 79 = +7)"],
+    ["vibe", "Vibe", 45, "Uni-Vibe-style throb — liquid rotating-speaker swirl"],
+    ["eq", "EQ", 80, "3-band tone — amount scales the curve, bands are cut/boost",
+      [["bass", "Bass", 50], ["mid", "Mid", 50], ["treble", "Treble", 50]]],
+    ["harmonizer", "Harmonizer", 71, "Adds a harmony note — slider sets interval (71 = +5 semitones, 79 = +7, 100 = +12 octave)"],
     ["synth", "Synthesizer", 50, "Pitch-tracked synth voice under your guitar"],
     ["chorus", "Chorus", 45, "Detuned shimmer, thicker clean tone"],
-    ["delay", "Delay", 45, "Echo repeats that fade out"],
+    ["delay", "Delay", 45, "Echo repeats that fade out — Time sets 60 ms to 1.4 s",
+      [["time", "Time", 55]]],
     ["reverb", "Reverb", 50, "Hall reverb — amount sets size and mix"],
     ["cab", "Cab Sim", 60, "Modeled speaker cabinet — slider is darkness to brightness"]
   ];
-  var pedalState = {}, selectedPedal = 0;
-  PEDAL_DEFS.forEach(function (d) { pedalState[d[0]] = { on: false, amount: d[2] }; });
+  var pedalState = {}, selectedPedal = 0, cabType = "greenback";
+  PEDAL_DEFS.forEach(function (d) {
+    var params = {};
+    (d[4] || []).forEach(function (pr) { params[pr[0]] = pr[2]; });
+    pedalState[d[0]] = { on: false, amount: d[2], params: params };
+  });
+
+  function pushPedal(key) {
+    if (!board) return;
+    var st = pedalState[key], pedal = board.pedals[key];
+    pedal.setAmount(st.amount / 100);
+    Object.keys(st.params).forEach(function (k) { pedal.setParam(k, st.params[k] / 100); });
+    if (key === "cab") pedal.setType(cabType);
+    pedal.setOn(st.on);
+  }
+  function pushAllPedals() { PEDAL_DEFS.forEach(function (d) { pushPedal(d[0]); }); }
 
   function buildPedalUI() {
     var icons = $("pedalIcons");
@@ -178,6 +201,7 @@
       icons.appendChild(btn);
     });
     renderPedalPanel();
+    pushAllPedals();
     board.setMaster($("masterVol").value / 100);
   }
 
@@ -195,18 +219,33 @@
       "<h3>" + def[1] + "</h3>" +
       '<p class="desc">' + def[3] + "</p>" +
       '<input type="range" min="0" max="100" value="' + state.amount + '" aria-label="' + def[1] + ' amount">' +
+      (def[4] || []).map(function (pr) {
+        return '<label class="paramLabel">' + pr[1] + '</label>' +
+          '<input type="range" class="paramSlider" data-param="' + pr[0] +
+          '" min="0" max="100" value="' + state.params[pr[0]] +
+          '" aria-label="' + def[1] + ' ' + pr[1] + '">';
+      }).join("") +
       '<br><button type="button" class="footswitch' + (state.on ? " on" : "") + '">' +
         (state.on ? "● On" : "○ Off") + "</button>" +
       '<div class="pedalNav"><button type="button" data-nav="-1">‹ Prev</button>' +
       '<button type="button" data-nav="1">Next ›</button></div>';
-    pedal.setAmount(state.amount / 100);
+    pushPedal(key);
     panel.querySelector("input").addEventListener("input", function () {
       state.amount = +this.value;
       pedal.setAmount(state.amount / 100);
+      syncGridPedal(key); markPresetEdited();
+    });
+    Array.prototype.forEach.call(panel.querySelectorAll(".paramSlider"), function (sl) {
+      sl.addEventListener("input", function () {
+        state.params[sl.getAttribute("data-param")] = +sl.value;
+        pedal.setParam(sl.getAttribute("data-param"), +sl.value / 100);
+        syncGridPedal(key); markPresetEdited();
+      });
     });
     panel.querySelector(".footswitch").addEventListener("click", function () {
       state.on = !state.on;
       pedal.setOn(state.on);
+      syncGridPedal(key); markPresetEdited();
       renderPedalPanel();
     });
     Array.prototype.forEach.call(panel.querySelectorAll("[data-nav]"), function (btn) {
@@ -225,6 +264,7 @@
   });
   $("masterVol").addEventListener("input", function () {
     if (board) board.setMaster(this.value / 100);
+    markPresetEdited();
   });
 
   // Tuner on/off button
@@ -312,7 +352,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.9.0';
+  var APP_VERSION='0.10.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -405,17 +445,37 @@
       card.className="gridPedal";card.id="grid-"+key;
       card.innerHTML=PEDAL_ICONS[key]+"<h3>"+def[1]+"</h3><p>"+def[3]+"</p>"
         +'<button type="button" class="primary">Off</button>'
-        +'<input type="range" min="0" max="100" value="'+state.amount+'">';
+        +'<input type="range" min="0" max="100" value="'+state.amount+'" aria-label="'+def[1]+' amount">'
+        +(def[4]||[]).map(function(pr){
+          return '<label class="paramLabel">'+pr[1]+'</label>'
+            +'<input type="range" class="paramSlider" data-param="'+pr[0]
+            +'" min="0" max="100" value="'+state.params[pr[0]]
+            +'" aria-label="'+def[1]+' '+pr[1]+'">';}).join("");
       var btn=card.querySelector("button"),slider=card.querySelector("input");
       btn.addEventListener("click",function(){
         if(!board){board=new Pedalboard(ctx);buildPedalUI();}
         state.on=!state.on;board.pedals[key].setOn(state.on);
         btn.textContent=state.on?"On":"Off";
-        card.classList.toggle("on",state.on);renderPedalPanel();});
+        card.classList.toggle("on",state.on);markPresetEdited();renderPedalPanel();});
       slider.addEventListener("input",function(){
         state.amount=+slider.value;
-        if(board)board.pedals[key].setAmount(state.amount/100);});
+        if(board)board.pedals[key].setAmount(state.amount/100);
+        markPresetEdited();});
+      card.querySelectorAll(".paramSlider").forEach(function(sl){
+        sl.addEventListener("input",function(){
+          state.params[sl.getAttribute("data-param")]=+sl.value;
+          if(board)board.pedals[key].setParam(sl.getAttribute("data-param"),+sl.value/100);
+          markPresetEdited();});});
       grid.appendChild(card);});}
+  function syncGridPedal(key){
+    var card=$("grid-"+key);if(!card)return;
+    var state=pedalState[key];
+    card.classList.toggle("on",state.on);
+    card.querySelector("button").textContent=state.on?"On":"Off";
+    card.querySelector("input").value=state.amount;
+    card.querySelectorAll(".paramSlider").forEach(function(sl){
+      sl.value=state.params[sl.getAttribute("data-param")];});}
+  function syncAllGrid(){PEDAL_DEFS.forEach(function(d){syncGridPedal(d[0]);});}
   buildPedalGrid();
   document.querySelectorAll("#rail button").forEach(function(btn){
     btn.addEventListener("click",function(){
@@ -451,6 +511,192 @@
     }
   };
 
+
+  /* --- Pedal presets: factory style presets + saveable user presets.
+     Logic/data in presets.js; this is UI + applying to the board.
+     Factory presets are read-only: Save on one makes your own copy. --- */
+  var userPresets = [];
+  try { userPresets = Presets.loadUserPresets(window.localStorage); } catch (e) {}
+  var currentPreset = null; // {id,name,factory} currently loaded
+  var presetEdited = false;
+
+  function presetStatus(msg) { $("presetStatus").textContent = msg; }
+  function markPresetEdited() {
+    if (!currentPreset || presetEdited) return;
+    presetEdited = true;
+    presetStatus(currentPreset.name + " (edited — Save to keep your version)");
+    renderPresetChips();
+  }
+
+  function currentStateAsPreset(name, id) {
+    var pedals = {};
+    PEDAL_DEFS.forEach(function (d) {
+      var st = pedalState[d[0]], params = {};
+      Object.keys(st.params).forEach(function (k) { params[k] = st.params[k] / 100; });
+      pedals[d[0]] = { on: st.on, amount: st.amount / 100, params: params };
+    });
+    pedals.cab.type = cabType;
+    return Presets.normalizePreset({
+      id: id || null, name: name,
+      master: +$("masterVol").value / 100, pedals: pedals
+    });
+  }
+
+  function applyPreset(preset) {
+    var p = Presets.normalizePreset(preset);
+    PEDAL_DEFS.forEach(function (d) {
+      var src = p.pedals[d[0]], st = pedalState[d[0]];
+      st.on = src.on;
+      st.amount = Math.round(src.amount * 100);
+      Object.keys(st.params).forEach(function (k) {
+        st.params[k] = Math.round(((src.params || {})[k] || 0) * 100);
+      });
+    });
+    cabType = p.pedals.cab.type;
+    $("masterVol").value = Math.round(p.master * 100);
+    document.querySelectorAll(".cabCard").forEach(function (c) {
+      c.classList.toggle("selected", c.getAttribute("data-cab") === cabType);
+    });
+    if (board) { pushAllPedals(); board.setMaster(p.master); }
+    currentPreset = { id: p.id, name: p.name, factory: p.factory };
+    presetEdited = false;
+    $("presetName").value = p.name;
+    try { window.localStorage.setItem("guitar-tuner-last-preset", p.id || ""); } catch (e) {}
+    syncAllGrid();
+    if (board) renderPedalPanel();
+    renderPresetChips();
+    presetStatus("Loaded: " + p.name + (p.description ? " — " + p.description : ""));
+  }
+
+  function renderPresetChips() {
+    var wrap = $("presetChips");
+    wrap.innerHTML = "";
+    Presets.FACTORY_PRESETS.concat(userPresets).forEach(function (p) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "presetChip" +
+        (currentPreset && currentPreset.id === p.id ? " selected" : "") +
+        (p.factory ? " factory" : " user");
+      b.textContent = (p.factory ? "" : "★ ") + p.name +
+        (currentPreset && currentPreset.id === p.id && presetEdited ? " •" : "");
+      b.title = p.description || p.name;
+      b.addEventListener("click", function () { applyPreset(p); });
+      wrap.appendChild(b);
+    });
+    var isUser = currentPreset && !currentPreset.factory;
+    $("presetRename").disabled = !isUser;
+    $("presetDelete").disabled = !isUser;
+    $("presetSave").textContent = currentPreset && currentPreset.factory
+      ? "💾 Save as my copy" : "💾 Save preset";
+  }
+
+  function refreshUserPresets() {
+    try { userPresets = Presets.loadUserPresets(window.localStorage); } catch (e) {}
+    renderPresetChips();
+  }
+
+  $("presetSave").addEventListener("click", function () {
+    var name = $("presetName").value.trim();
+    if (currentPreset && !currentPreset.factory) {
+      // Overwrite the loaded user preset with the current board state.
+      var saved = Presets.saveUserPreset(window.localStorage,
+        currentStateAsPreset(name || currentPreset.name, currentPreset.id));
+      currentPreset = { id: saved.id, name: saved.name, factory: false };
+      presetEdited = false;
+      refreshUserPresets();
+      presetStatus("Saved: " + saved.name);
+    } else {
+      if (!name || (currentPreset && name === currentPreset.name)) {
+        name = (currentPreset ? currentPreset.name : "My preset") + " copy";
+        $("presetName").value = name;
+      }
+      var copy = Presets.saveUserPreset(window.localStorage,
+        currentStateAsPreset(name, null));
+      currentPreset = { id: copy.id, name: copy.name, factory: false };
+      presetEdited = false;
+      refreshUserPresets();
+      presetStatus("Saved your copy: " + copy.name + " (factory preset unchanged)");
+    }
+  });
+  $("presetSaveAs").addEventListener("click", function () {
+    var name = $("presetName").value.trim() || "My preset";
+    var saved = Presets.saveUserPreset(window.localStorage,
+      currentStateAsPreset(name, null));
+    currentPreset = { id: saved.id, name: saved.name, factory: false };
+    presetEdited = false;
+    refreshUserPresets();
+    presetStatus("Saved new preset: " + saved.name);
+  });
+  $("presetRename").addEventListener("click", function () {
+    if (!currentPreset || currentPreset.factory) return;
+    var renamed = Presets.renameUserPreset(window.localStorage,
+      currentPreset.id, $("presetName").value);
+    if (renamed) {
+      currentPreset.name = renamed.name;
+      refreshUserPresets();
+      presetStatus("Renamed to: " + renamed.name);
+    } else presetStatus("Type a new name first, then Rename.");
+  });
+  $("presetDelete").addEventListener("click", function () {
+    if (!currentPreset || currentPreset.factory) return;
+    if (Presets.deleteUserPreset(window.localStorage, currentPreset.id)) {
+      presetStatus("Deleted: " + currentPreset.name + " (board settings kept)");
+      currentPreset = null; presetEdited = false;
+      refreshUserPresets();
+    }
+  });
+  $("presetExport").addEventListener("click", function () {
+    var box = $("presetJson");
+    box.hidden = false;
+    box.value = Presets.exportPresets(userPresets.length
+      ? userPresets : [currentStateAsPreset($("presetName").value.trim() || "My preset", null)]);
+    box.select();
+    presetStatus(userPresets.length
+      ? "Exported " + userPresets.length + " saved preset(s) — copy the JSON below."
+      : "No saved presets yet — exported the current board. Copy the JSON below.");
+  });
+  function importFromText(text) {
+    try {
+      var imported = Presets.importPresets(text,
+        userPresets.map(function (p) { return p.id; }));
+      imported.forEach(function (p) {
+        Presets.saveUserPreset(window.localStorage, p);
+      });
+      refreshUserPresets();
+      presetStatus("Imported " + imported.length + " preset(s).");
+      if (imported.length) applyPreset(imported[0]);
+    } catch (e) {
+      presetStatus("Import failed: " + e.message);
+    }
+  }
+  $("presetImport").addEventListener("click", function () {
+    var box = $("presetJson");
+    if (box.hidden || !box.value.trim()) {
+      box.hidden = false; box.value = "";
+      presetStatus("Paste preset JSON below, then tap Import again — or pick a file.");
+      box.focus();
+      return;
+    }
+    importFromText(box.value);
+  });
+  $("presetImportFile").addEventListener("change", function () {
+    var file = this.files && this.files[0];
+    if (!file) return;
+    var reader = new FileReader();
+    reader.onload = function () { importFromText(String(reader.result)); };
+    reader.readAsText(file);
+    this.value = "";
+  });
+
+  renderPresetChips();
+  // Restore the last loaded preset (board state only until audio starts).
+  try {
+    var lastId = window.localStorage.getItem("guitar-tuner-last-preset");
+    var last = Presets.FACTORY_PRESETS.concat(userPresets)
+      .find(function (p) { return p.id === lastId; });
+    if (last) applyPreset(last);
+  } catch (e) {}
+
   document.querySelectorAll(".cabCard").forEach(function(card){
     card.addEventListener("click",function(){
       if(!ctx)ensureCtx();
@@ -458,7 +704,9 @@
       document.querySelectorAll(".cabCard").forEach(function(c){
         c.classList.toggle("selected",c===card);});
       pedalState.cab.on=true;
-      board.pedals.cab.setType(card.getAttribute("data-cab"));
+      cabType=card.getAttribute("data-cab");
+      board.pedals.cab.setType(cabType);
+      markPresetEdited();
       board.pedals.cab.setOn(true);
       var g=$("grid-cab");
       if(g){g.classList.add("on");g.querySelector("button").textContent="On";}

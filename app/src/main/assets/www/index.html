@@ -103,6 +103,28 @@
   <div class="row">
     <button id="monitorBtn" class="primary" type="button">🔇 Monitor off</button>
   </div>
+  <h3 class="presetTitle">🎚 Presets</h3>
+  <p class="hint">Tap a preset to load the whole board (pedals, cabinet, master). Factory presets are read-only — tweak one and Save to keep your own copy (★ = yours).</p>
+  <div id="presetChips" class="presetChips"></div>
+  <div class="row presetRow">
+    <input id="presetName" type="text" placeholder="Preset name" aria-label="Preset name" maxlength="60">
+  </div>
+  <div class="row presetRow">
+    <button id="presetSave" type="button">💾 Save preset</button>
+    <button id="presetSaveAs" type="button">Save as new</button>
+  </div>
+  <div class="row presetRow">
+    <button id="presetRename" type="button" disabled>Rename</button>
+    <button id="presetDelete" type="button" disabled>Delete</button>
+    <button id="presetExport" type="button">Export</button>
+    <button id="presetImport" type="button">Import</button>
+    <label class="presetFile">📁 File
+      <input id="presetImportFile" type="file" accept=".json,application/json,text/plain" hidden>
+    </label>
+  </div>
+  <textarea id="presetJson" rows="6" hidden aria-label="Preset JSON"
+    placeholder="Preset JSON for export / import"></textarea>
+  <p id="presetStatus" class="status" aria-live="polite">Pick a preset, or dial in your own sound and save it.</p>
   <div id="pedalIcons" class="pedalIcons"></div>
   <div id="pedalPanel"></div><div id="pedalGrid"></div>
   <label for="masterVol" class="tuningLabel">Master volume</label>
@@ -151,6 +173,7 @@
 <footer>Open source · MIT · <a href="https://buymeacoffee.com/Superdrizzle" target="_blank" style="color:#ffb054">☕ buymeacoffee.com/Superdrizzle</a></footer>
 <script src="pitch.js"></script>
 <script src="pedals.js"></script>
+<script src="presets.js"></script>
 <script src="app.js"></script>
 <script src="looper.js"></script>
 </body>

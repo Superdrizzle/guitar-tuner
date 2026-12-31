@@ -160,3 +160,27 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
 .backingPick{flex:1;text-align:center;padding:13px 17px;border-radius:15px;cursor:pointer;
   background:rgba(18,19,23,.46);border:1px solid rgba(0,190,221,.45);color:#bdeffb;
   font-weight:700;text-transform:none;letter-spacing:0;font-size:16px;margin:0}
+
+/* Presets + pedal params (black/cyan on grey glass) */
+.presetTitle{margin:18px 0 4px;font-size:17px}
+.presetChips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.presetChip{padding:10px 14px;border-radius:999px;font-size:14px;font-weight:700;
+  background:rgba(255,255,255,.06);border:1px solid var(--stroke)}
+.presetChip.user{border-color:rgba(0,190,221,.55);color:#bdeffb}
+.presetChip.selected{background:linear-gradient(135deg,#121416,#23272c);color:#7ee7f7;
+  border-color:#00bedd;box-shadow:0 0 16px rgba(0,190,221,.45)}
+.presetRow{margin-top:9px;flex-wrap:wrap}
+.presetRow button{flex:1;padding:11px 8px;font-size:14px;font-weight:700}
+#presetName{flex:1;min-width:0;padding:12px 14px;border-radius:15px;font-size:16px;
+  color:var(--bone);background:rgba(18,19,23,.46);border:1px solid var(--stroke);outline:none}
+#presetName:focus{border-color:#00bedd}
+.presetFile{flex:1;text-align:center;padding:11px 8px;border-radius:15px;cursor:pointer;
+  background:var(--glass-strong);border:1px solid var(--stroke);font-size:14px;
+  font-weight:700;text-transform:none;letter-spacing:0;color:var(--bone);margin:0}
+#presetJson{width:100%;margin-top:10px;padding:12px;border-radius:15px;font-size:12px;
+  color:var(--bone);background:rgba(18,19,23,.6);border:1px solid rgba(0,190,221,.4)}
+.paramLabel{display:block;margin:12px 0 2px;font-size:12px;text-align:left}
+.pedalPanel .paramLabel{text-align:center}
+.gridPedal .paramLabel{text-align:center;margin-top:8px}
+.pedalPanel input[type=range],.gridPedal input[type=range]{accent-color:#00bedd}
+@media (min-width:900px){#pedalGrid{grid-template-columns:repeat(4,1fr)}}

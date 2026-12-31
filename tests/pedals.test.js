@@ -100,3 +100,96 @@ test("sample-rate independence: 44.1k vs 48k cab response close", () => {
   };
   assert.ok(Math.abs(measure(44100) - measure(48000)) < 0.03);
 });
+
+test("new pedals wah/vibe/eq: finite, unclipped, level-matched", () => {
+  for (const pedal of ["wah", "vibe", "eq"]) {
+    const p = makeProc();
+    p.state[pedal].on = true; p.state[pedal].amount = 0.7;
+    const out = run(p, sine(220, 0.3, 96000));
+    assert.ok(out.every(Number.isFinite), pedal + " finite");
+    assert.ok(peak(tail(out)) <= 1, pedal + " peak");
+    const r = rms(tail(out));
+    assert.ok(r > 0.05 && r < 0.5, pedal + " rms level-matched: " + r);
+  }
+});
+
+test("wah parked position moves the resonant peak", () => {
+  const respAt = (park, f) => {
+    const p = makeProc();
+    p.state.wah.on = true; p.state.wah.amount = 0; p.state.wah.park = park;
+    return rms(tail(run(p, sine(f, 0.3, 48000))));
+  };
+  // heel-down park emphasises low mids, toe-down emphasises upper mids
+  assert.ok(respAt(0.1, 400) > respAt(0.1, 1600) * 1.3, "heel peak low");
+  assert.ok(respAt(0.9, 1600) > respAt(0.9, 400) * 1.3, "toe peak high");
+});
+
+test("EQ bands boost and cut where they should", () => {
+  const respAt = (eq, f) => {
+    const p = makeProc();
+    Object.assign(p.state.eq, { on: true, amount: 1 }, eq);
+    return rms(tail(run(p, sine(f, 0.2, 48000))));
+  };
+  const flat = respAt({ bass: 0.5, mid: 0.5, treble: 0.5 }, 100);
+  assert.ok(respAt({ bass: 1, mid: 0.5, treble: 0.5 }, 100) > flat * 1.8, "bass boost");
+  assert.ok(respAt({ bass: 0, mid: 0.5, treble: 0.5 }, 100) < flat * 0.6, "bass cut");
+  const flatMid = respAt({ bass: 0.5, mid: 0.5, treble: 0.5 }, 750);
+  assert.ok(respAt({ bass: 0.5, mid: 1, treble: 0.5 }, 750) > flatMid * 1.8, "mid boost");
+  const flatHi = respAt({ bass: 0.5, mid: 0.5, treble: 0.5 }, 6000);
+  assert.ok(respAt({ bass: 0.5, mid: 0.5, treble: 1 }, 6000) > flatHi * 1.8, "treble boost");
+});
+
+test("vibe modulates: output level breathes over time", () => {
+  const p = makeProc();
+  p.state.vibe.on = true; p.state.vibe.amount = 0.6;
+  const out = run(p, sine(440, 0.3, 192000));
+  const windows = [];
+  for (let o = 48000; o < out.length; o += 12000)
+    windows.push(rms(out.subarray(o, o + 12000)));
+  assert.ok(Math.max(...windows) > Math.min(...windows) * 1.25,
+    "throb depth: " + windows.map(w => w.toFixed(3)).join(","));
+});
+
+test("delay time param sets echo spacing", () => {
+  const echoAt = time => {
+    const p = makeProc();
+    p.state.delay.on = true; p.state.delay.amount = 0.5; p.state.delay.time = time;
+    const inp = new Float32Array(96000); inp[0] = 0.9; // impulse
+    const out = run(p, inp);
+    // strongest sample after 40 ms is the first echo
+    let best = 0, at = 0;
+    for (let i = 1920; i < out.length; i++)
+      if (Math.abs(out[i]) > best) { best = Math.abs(out[i]); at = i; }
+    return at / 48000;
+  };
+  assert.ok(Math.abs(echoAt(0.55) - 0.34) < 0.03, "default 340ms: " + echoAt(0.55));
+  assert.ok(Math.abs(echoAt(0.2) - 0.113) < 0.03, "short: " + echoAt(0.2));
+  assert.ok(Math.abs(echoAt(0.85) - 0.874) < 0.05, "long: " + echoAt(0.85));
+});
+
+test("every factory preset renders finite and unclipped", () => {
+  const Presets = require("../app/src/main/assets/www/presets.js");
+  // guitar-ish probe: harmonics + pick transients
+  const n = 96000, inp = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const t = i / 48000, env = Math.exp(-(t % 0.5) * 6);
+    inp[i] = env * (0.32 * Math.sin(2 * Math.PI * 110 * t) +
+      0.18 * Math.sin(2 * Math.PI * 220 * t) +
+      0.09 * Math.sin(2 * Math.PI * 330 * t));
+  }
+  for (const preset of Presets.FACTORY_PRESETS) {
+    const p = makeProc();
+    for (const key of Presets.PEDAL_KEYS) {
+      const src = preset.pedals[key];
+      p.state[key].on = src.on; p.state[key].amount = src.amount;
+      if (src.params) Object.assign(p.state[key], src.params);
+      if (key === "cab") p.state.cab.type = src.type;
+    }
+    const out = run(p, inp);
+    assert.ok(out.every(Number.isFinite), preset.name + " finite");
+    assert.ok(peak(out) <= 1, preset.name + " peak " + peak(out));
+    // preset output level = chain x master; masters are level-matched
+    const r = rms(tail(out)) * preset.master;
+    assert.ok(r > 0.05 && r < 0.25, preset.name + " level-matched rms: " + r.toFixed(3));
+  }
+});

@@ -19,14 +19,15 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 - 🎤 **Microphone mode** — tune and record acoustic guitar with the phone mic, no cables needed
 - ⏺️ **Recorder** — record your playing (pedal sound included) and play it back
 - 🔁 **Looper / backing track** — record a loop through your pedal chain (free length or 1/2/4/8 bars synced to metronome BPM, with count-in and optional click), overdub layers, undo last layer, clear, save the mix as WAV; or load an MP3/WAV backing track and loop it at 0.5–1.5× speed
-- 🎛️ **11 pedals** — noise gate, compressor, overdrive, distortion, fuzz, harmonizer, synth, chorus, delay, reverb and cab sim (5 modeled cabinets), switch by icon
+- 🎛️ **14 pedals** — noise gate, compressor, wah, overdrive, distortion, fuzz, vibe, EQ, harmonizer, synth, chorus, delay, reverb and cab sim (5 modeled cabinets), switch by icon
+- 🎚️ **Presets** — factory style presets (Vintage Strat, Jimi-Style Strat, Classic Rock Les Paul, Purple Rain + Solo, Grunge, Acoustic, John Mayer Style, Rage Against the Machine Style, Tool Style) plus saveable user presets: save/save-as/rename/delete, export/import JSON; a preset captures every pedal, cabinet and master volume ([recipes](docs/PRESETS.md))
 - 🕰️ **Metronome** — tap tempo, 40–220 BPM, beats/bar, practice timer
 - 🎼 **Alternate tunings** — Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
 - ⬆️ **Easy updates** — the app checks GitHub Releases and offers one-tap download
 
 ## Status
 
-✅ v0.9.0 — pedal/cabinet quality pass: FIR-oversampled drives, Freeverb reverb, modeled 5-cabinet cascade, level matching. v0.8.1 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
+✅ v0.10.0 — pedal presets (9 factory style tones + Purple Rain Solo, saveable user presets with export/import) and 3 new pedals (wah, vibe, EQ) plus delay time. v0.9.0 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 
@@ -43,7 +44,7 @@ Releases are built by the **Build and release APK** GitHub Actions workflow (man
 ## Project layout
 
 - `app/src/main/java/` — Android WebView shell (mic permission, file download)
-- `app/src/main/assets/www/` — the app: `app.js` (tuner/recorder/metronome/updates), `pitch.js` (YIN pitch detection), `pedals.js` (pedal DSP), `looper.js`, `index.html`, `style.css`
+- `app/src/main/assets/www/` — the app: `app.js` (tuner/recorder/metronome/updates), `pitch.js` (YIN pitch detection), `pedals.js` (pedal DSP), `presets.js` (factory/user presets), `looper.js`, `index.html`, `style.css`
 - `tests/` — Node unit tests
 - `docs/branding/` — logo/banner/social assets + generator
 

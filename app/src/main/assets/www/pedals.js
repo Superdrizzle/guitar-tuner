@@ -1,4 +1,5 @@
-// Simulated guitar pedalboard for digital input — quality pass v0.9.0.
+// Simulated guitar pedalboard for digital input — quality pass v0.9.0,
+// wah/vibe/EQ + delay-time added v0.10.0 for the preset system.
 //
 // Source repo provided originally: ToobAmp (rerdavies/ToobAmp, MIT) —
 // high-quality LV2 guitar plugins. This is a Web Audio (AudioWorklet)
@@ -12,6 +13,10 @@
 //    every nonlinear stage (overdrive, distortion, fuzz)
 //  - smoothed on/off crossfades + smoothed amounts (no clicks/zipper)
 //  - level-matched outputs, DC blocking, soft-knee output limiter
+//  - wah: resonant state-variable filter, envelope sweep around a
+//    park position (parked = static filter, Morello/Jones style)
+//  - vibe: Uni-Vibe-style 4-stage allpass phaser, asymmetric throb LFO
+//  - EQ: 3-band (lowshelf/peak/highshelf), amount scales the curve
 //  - cabinets: modeled multi-resonator biquad cascades (speaker resonance,
 //    cone breakup peaks/notches, steep HF rolloff), full-wet when on.
 //    These are MODELS, not captured impulse responses — labeled as such.
@@ -32,6 +37,7 @@ class Biquad{
     if(type==='lowpass'){b0=(1-cw)/2;b1=1-cw;b2=(1-cw)/2;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
     else if(type==='highpass'){b0=(1+cw)/2;b1=-(1+cw);b2=(1+cw)/2;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
     else if(type==='peak'){b0=1+alpha*A;b1=-2*cw;b2=1-alpha*A;a0=1+alpha/A;a1=-2*cw;a2=1-alpha/A;}
+    else if(type==='allpass'){b0=1-alpha;b1=-2*cw;b2=1+alpha;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
     else if(type==='notch'){b0=1;b1=-2*cw;b2=1;a0=1+alpha;a1=-2*cw;a2=1-alpha;}
     else if(type==='lowshelf'){const t=2*Math.sqrt(A)*alpha;
       b0=A*((A+1)-(A-1)*cw+t);b1=2*A*((A-1)-(A+1)*cw);b2=A*((A+1)-(A-1)*cw-t);
@@ -116,11 +122,13 @@ class PedalProcessor extends AudioWorkletProcessor{
   constructor(){
     super();
     const sr=sampleRate;this.sr=sr;
-    this.state={compressor:{on:false,amount:.45},overdrive:{on:false,amount:.45},
-      distortion:{on:false,amount:.55},chorus:{on:false,amount:.45},delay:{on:false,amount:.45},
-      gate:{on:false,amount:.4},cab:{on:false,amount:.6,type:'greenback'},
-      harmonizer:{on:false,amount:.71},reverb:{on:false,amount:.5},fuzz:{on:false,amount:.6},
-      synth:{on:false,amount:.5}};
+    this.state={gate:{on:false,amount:.4},compressor:{on:false,amount:.45},
+      wah:{on:false,amount:.55,park:.5},overdrive:{on:false,amount:.45},
+      distortion:{on:false,amount:.55},fuzz:{on:false,amount:.6},
+      vibe:{on:false,amount:.45},eq:{on:false,amount:.8,bass:.5,mid:.5,treble:.5},
+      harmonizer:{on:false,amount:.71},synth:{on:false,amount:.5},
+      chorus:{on:false,amount:.45},delay:{on:false,amount:.45,time:.55},
+      reverb:{on:false,amount:.5},cab:{on:false,amount:.6,type:'greenback'}};
     this.mix={};this.amt={};
     for(const k in this.state){this.mix[k]=0;this.amt[k]=this.state[k].amount;}
     this.keys=Object.keys(this.state);this.smoothC=tauCoeff(0.012,sr);this.amtC=tauCoeff(0.03,sr);
@@ -131,6 +139,16 @@ class PedalProcessor extends AudioWorkletProcessor{
     this.gateEnv=0;this.gateGain=1;this.gateHold=0;
     this.gateSide=new Biquad();this.gateSide.set('highpass',120,0.7,sr);
     this.compEnv=0;this.compGain=1;
+    // wah: state-variable resonant filter + envelope follower
+    this.wahLow=0;this.wahBand=0;this.wahEnv=0;this.wahLogFc=Math.log(700);
+    // vibe: 4 staggered allpass stages + feedback, throb LFO
+    this.vibeStages=[new Biquad(),new Biquad(),new Biquad(),new Biquad()];
+    this.vibeFb=0;this.vibePhase=0;this.vibeTick=0;
+    // 3-band EQ
+    this.eqBass=new Biquad();this.eqMid=new Biquad();this.eqTreble=new Biquad();
+    this.eqApplied='';
+    // smoothed delay time (seconds), preset-controllable
+    this.delayTime=0.34;
     // drive stages: pre/post EQ at 4x + FIR oversampler each
     const mkDrive=(hp,lp)=>{const pre=new Biquad();pre.set('highpass',hp,0.7,sr*4);
       const post=new Biquad();post.set('lowpass',lp,0.7,sr*4);
@@ -248,6 +266,26 @@ class PedalProcessor extends AudioWorkletProcessor{
         this.compGain+=tauCoeff(0.01,sr)*(target-this.compGain);
         x*=1-this.mix.compressor*(1-this.compGain);
       }
+      // --- wah: resonant SVF, envelope sweeps up from park position.
+      // amount = sweep sensitivity (near 0 = parked static filter),
+      // park = treadle position the sweep starts from.
+      {
+        const a=this.amt.wah,park=s.wah.park===undefined?0.5:s.wah.park;
+        const ax=Math.abs(x);
+        const ec=ax>this.wahEnv?tauCoeff(0.003,sr):tauCoeff(0.12,sr);
+        this.wahEnv+=ec*(ax-this.wahEnv);
+        const parkFc=320*Math.pow(2,park*2.2);
+        const sweep=a*1.6*Math.min(1,this.wahEnv*4);
+        const targetFc=clamp(parkFc*Math.pow(2,sweep),250,3200);
+        this.wahLogFc+=tauCoeff(0.008,sr)*(Math.log(targetFc)-this.wahLogFc);
+        const fc=Math.exp(this.wahLogFc);
+        const f=2*Math.sin(Math.PI*fc/sr),damp=0.28;
+        this.wahLow+=f*this.wahBand;
+        const high=x-this.wahLow-damp*this.wahBand;
+        this.wahBand+=f*high;
+        const wet=x*0.35+this.wahBand*1.6+this.wahLow*0.4;
+        x=x*(1-this.mix.wah)+wet*this.mix.wah;
+      }
       // --- overdrive: asymmetric soft clip, oversampled, level-matched
       if(this.mix.overdrive>0.001){
         const a=this.amt.overdrive,k=2+a*16;
@@ -269,6 +307,42 @@ class PedalProcessor extends AudioWorkletProcessor{
           const y=Math.tanh(g*(v+0.25*Math.abs(v)*v));
           return Math.sign(y)*Math.pow(Math.abs(y),0.55);});
         x=x*(1-this.mix.fuzz)+wet*this.mix.fuzz*(0.42-a*0.12);
+      }
+      // --- vibe: Uni-Vibe-style 4-stage allpass phaser. Asymmetric
+      // (throb) LFO, staggered stage frequencies, feedback, chorus mix.
+      {
+        const a=this.amt.vibe,rate=0.25+a*a*3.2;
+        this.vibePhase+=rate/sr;this.vibePhase-=Math.floor(this.vibePhase);
+        if((this.vibeTick++&31)===0){
+          const ph=this.vibePhase*2*Math.PI;
+          const throb=Math.sign(Math.sin(ph))*Math.pow(Math.abs(Math.sin(ph)),0.7);
+          const depth=0.25+a*0.85;
+          const bases=[180,520,1100,2400];
+          for(let n=0;n<4;n++){
+            const fc=bases[n]*Math.pow(2,depth*throb*(0.7+n*0.15));
+            this.vibeStages[n].set('allpass',clamp(fc,60,sr*0.45),0.9,sr);
+          }
+        }
+        let wet=x+this.vibeFb*0.3;
+        for(let n=0;n<4;n++)wet=this.vibeStages[n].tick(wet);
+        this.vibeFb=wet;
+        const m=this.mix.vibe;
+        x=x*(1-0.45*m)+(x*0.55+wet*0.6)*m;
+      }
+      // --- EQ: lowshelf / mid peak / highshelf, amount scales curve
+      {
+        const key=[this.amt.eq,s.eq.bass,s.eq.mid,s.eq.treble]
+          .map(v=>Math.round((v===undefined?0.5:v)*50)).join(',');
+        if(key!==this.eqApplied){
+          this.eqApplied=key;
+          const a=this.amt.eq;
+          const db=v=>((v===undefined?0.5:v)-0.5)*24*a;
+          this.eqBass.set('lowshelf',160,0.8,sr,db(s.eq.bass));
+          this.eqMid.set('peak',750,0.8,sr,db(s.eq.mid));
+          this.eqTreble.set('highshelf',3400,0.8,sr,db(s.eq.treble));
+        }
+        const wet=this.eqTreble.tick(this.eqMid.tick(this.eqBass.tick(x)));
+        x=x*(1-this.mix.eq)+wet*this.mix.eq;
       }
       // --- harmonizer: dual Hann-crossfaded pitch-shift lines
       {
@@ -314,7 +388,10 @@ class PedalProcessor extends AudioWorkletProcessor{
       // --- delay: damped, saturated, highpassed feedback
       {
         const a=this.amt.delay;
-        const echo=this.delayLine.read(0.34*sr);
+        const tParam=s.delay.time===undefined?0.55:s.delay.time;
+        const targetTime=0.06*Math.pow(23.3,tParam); // 60ms..1.4s, .55=340ms
+        this.delayTime+=this.amtC*(targetTime-this.delayTime);
+        const echo=this.delayLine.read(this.delayTime*sr);
         const damped=this.delayDamp.lp(echo,1-Math.exp(-2*Math.PI*2800/sr));
         const fb=Math.tanh(this.delayHP.tick(damped)*1.4)*0.72;
         this.delayLine.write(x+fb*(0.16+a*0.6));
@@ -376,11 +453,12 @@ registerProcessor('guitar-pedals',PedalProcessor);
 
     var self = this;
     this.pedals = {};
-    ["gate", "compressor", "overdrive", "distortion", "fuzz", "harmonizer", "synth", "chorus", "delay", "reverb", "cab"].forEach(function (name) {
+    ["gate", "compressor", "wah", "overdrive", "distortion", "fuzz", "vibe", "eq", "harmonizer", "synth", "chorus", "delay", "reverb", "cab"].forEach(function (name) {
       self.pedals[name] = {
         setOn: function (on) { self._send(name, "on", on); },
         setAmount: function (v) { self._send(name, "amount", v); },
-        setType: function (v) { self._send(name, "type", v); }
+        setType: function (v) { self._send(name, "type", v); },
+        setParam: function (k, v) { self._send(name, k, v); }
       };
     });
     this._queue = [];

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.10.0
+
+- Pedal presets: 9 factory style presets (Vintage Strat, Jimi-Style Strat, Classic Rock Les Paul, Purple Rain, Grunge, Acoustic, John Mayer Style, Rage Against the Machine Style, Tool Style) + Purple Rain Solo, researched from the original rigs and documented in docs/PRESETS.md. Save your own presets (every pedal, cabinet and master captured), save-as/rename/delete, export/import JSON, last preset restored on launch. Factory presets are read-only; saving one makes your copy.
+- 3 new pedals at the v0.9 quality standard: wah (envelope sweep + park position), vibe (Uni-Vibe-style throb), 3-band EQ; delay gained a time control (60 ms–1.4 s).
+
 ## v0.9.0
 - Pedal/cabinet quality pass: proper 4x FIR oversampling on overdrive/distortion/fuzz, sample-rate-scaled coefficients everywhere, smoothed on/off + amounts, level-matched outputs, soft-knee limiter.
 - Reverb upgraded to Freeverb-style 8-comb/4-allpass; synth pitch tracking via autocorrelation; gate hysteresis/hold; delay saturated feedback.
