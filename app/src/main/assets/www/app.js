@@ -241,6 +241,8 @@
     ["cab", "Cab Sim", 60, "Modeled speaker cabinet — slider is darkness to brightness"]
   ];
   var pedalState = {}, selectedPedal = 0, cabType = "greenback";
+  var rigState = Rig.defaultRig();
+  function pushRig(){ if(board&&board.setRig)board.setRig(JSON.parse(JSON.stringify(rigState))); }
   PEDAL_DEFS.forEach(function (d) {
     var params = {};
     (d[4] || []).forEach(function (pr) { params[pr[0]] = pr[2]; });
@@ -280,7 +282,7 @@
     });
     b.setState(JSON.stringify({
       master: $("masterVol").value / 100,
-      cab: Math.max(0, CAB_ORDER.indexOf(cabType)), pedals: pedals
+      cab: Math.max(0, CAB_ORDER.indexOf(cabType)), pedals: pedals, rig: rigState
     }));
   }
   function updateLatencyLabel() {
@@ -341,7 +343,7 @@
       icons.appendChild(btn);
     });
     renderPedalPanel();
-    pushAllPedals();
+    pushAllPedals(); pushRig();
     if (board) board.setMaster($("masterVol").value / 100);
   }
 
@@ -614,7 +616,7 @@
   };
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.15.2';
+  var APP_VERSION='0.16.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -856,12 +858,23 @@
     pedals.cab.type = cabType;
     return Presets.normalizePreset({
       id: id || null, name: name,
-      master: +$("masterVol").value / 100, pedals: pedals, icon: selectedPresetIcon
+      master: +$("masterVol").value / 100, pedals: pedals, icon: selectedPresetIcon,
+      rig: JSON.parse(JSON.stringify(rigState)),
+      scenes: currentScenes, tags: currentTags, favorite: currentFavorite
     });
   }
 
+  var currentScenes = [], currentTags = [], currentFavorite = false;
+  var editHistory = new Rig.History(50), applyingHistory = false;
   function applyPreset(preset) {
     var p = Presets.normalizePreset(preset);
+    if ($("globalLock") && $("globalLock").checked && currentPreset) {
+      p = Rig.applyGlobalLock(p, currentStateAsPreset(currentPreset.name, currentPreset.id),
+        { gate: true, transpose: true, doubler: true, output: true });
+    }
+    rigState = Rig.normalizeRig(p.rig);
+    currentScenes = p.scenes || []; currentTags = p.tags || [];
+    currentFavorite = !!p.favorite;
     PEDAL_DEFS.forEach(function (d) {
       var src = p.pedals[d[0]], st = pedalState[d[0]];
       st.on = src.on;
@@ -872,8 +885,8 @@
     });
     cabType = p.pedals.cab.type;
     $("masterVol").value = Math.round(p.master * 100);
-    syncCabUI();
-    if (board) { pushAllPedals(); board.setMaster(p.master); }
+    syncCabUI(); syncRigUI();
+    if (board) { pushAllPedals(); pushRig(); board.setMaster(p.master); }
     currentPreset = { id: p.id, name: p.name, factory: p.factory };
     selectedPresetIcon = p.icon; renderPresetIconPicker();
     presetEdited = false;
@@ -883,6 +896,13 @@
     if (board) renderPedalPanel();
     renderPresetChips();
     presetStatus("Loaded: " + p.name + (p.description ? " — " + p.description : ""));
+    renderScenes(); renderSetlists();
+    try {
+      var recent = JSON.parse(localStorage.getItem("gt-recent-presets") || "[]");
+      recent = [p.id].concat(recent.filter(function (x) { return x !== p.id; })).slice(0, 20);
+      localStorage.setItem("gt-recent-presets", JSON.stringify(recent));
+    } catch (e) {}
+    if (!applyingHistory) editHistory.push(currentStateAsPreset(p.name, p.id));
   }
 
   function renderPresetIconPicker() {
@@ -935,7 +955,12 @@
   function renderPresetChips() {
     var wrap = $("presetChips");
     wrap.innerHTML = "";
-    Presets.FACTORY_PRESETS.concat(userPresets).forEach(function (p) {
+    var allPresets = Presets.FACTORY_PRESETS.concat(userPresets);
+    var recentIds = [];
+    try { recentIds = JSON.parse(localStorage.getItem("gt-recent-presets") || "[]"); } catch (e) {}
+    Rig.filterPresets(allPresets, $("presetSearch") ? $("presetSearch").value : "",
+      { favoritesOnly: $("presetFavOnly") && $("presetFavOnly").checked, recent: recentIds })
+    .forEach(function (p) {
       var b = document.createElement("button");
       b.type = "button";
       b.className = "presetChip" +
@@ -943,7 +968,7 @@
         (p.factory ? " factory" : " user");
       b.innerHTML = '<span class="presetChipIcon">' +
         (PEDAL_ICONS[p.icon] || PEDAL_ICONS.overdrive) + "</span>" +
-        (p.factory ? "" : "★ ") + p.name.replace(/</g, "&lt;") +
+        (p.favorite ? "★ " : p.factory ? "" : "☆ ") + p.name.replace(/</g, "&lt;") +
         (currentPreset && currentPreset.id === p.id && presetEdited ? " •" : "");
       b.title = p.description || p.name;
       b.addEventListener("click", function () { applyPreset(p); });
@@ -1053,6 +1078,314 @@
     reader.readAsText(file);
     this.value = "";
   });
+
+  /* --- Rig UI v0.16.0: amps, transpose/doubler, mic/IR, 9-band EQ,
+     chain order/parallel, scenes, setlists, MIDI, tone-match --- */
+  function rigChanged() { pushRig(); markPresetEdited(); }
+  function sliderRow(label, value, oninput) {
+    var wrap = document.createElement("div");
+    wrap.innerHTML = '<label class="paramLabel">' + label + "</label>";
+    var sl = document.createElement("input");
+    sl.type = "range"; sl.min = 0; sl.max = 100; sl.value = Math.round(value * 100);
+    sl.setAttribute("aria-label", label);
+    sl.addEventListener("input", function () { oninput(+sl.value / 100); rigChanged(); });
+    wrap.appendChild(sl);
+    return { wrap: wrap, slider: sl };
+  }
+  var ampSliders = {};
+  function buildRigUI() {
+    var grid = $("ampGrid"); if (!grid || grid.children.length) return;
+    Rig.AMP_MODELS.forEach(function (amp) {
+      var b = document.createElement("button");
+      b.type = "button"; b.className = "ampCard"; b.dataset.amp = amp.id;
+      b.innerHTML = '<div class="ampSwatch" style="background:' + amp.color + '"></div>' +
+        "<strong>" + amp.name + "</strong><br><small>" + amp.desc + "</small>";
+      b.addEventListener("click", function () {
+        rigState.amp.type = amp.id; rigState.amp.on = true;
+        ["bass", "mid", "treble", "presence"].forEach(function (k) { rigState.amp[k] = amp[k]; });
+        if (amp.cab) { cabType = amp.cab; pedalState.cab.on = true; syncCabUI();
+          if (board) { board.pedals.cab.setType(cabType); board.pedals.cab.setOn(true); } }
+        syncRigUI(); rigChanged();
+      });
+      grid.appendChild(b);
+    });
+    var box = $("ampSliders");
+    [["gain", "Amp gain"], ["bass", "Amp bass"], ["mid", "Amp mid"],
+     ["treble", "Amp treble"], ["presence", "Amp presence"], ["master", "Amp master"]]
+    .forEach(function (def) {
+      var row = sliderRow(def[1], rigState.amp[def[0]], function (v) { rigState.amp[def[0]] = v; });
+      ampSliders[def[0]] = row.slider; box.appendChild(row.wrap);
+    });
+    var eqBox = $("eq9Sliders");
+    [63, 125, 250, 500, 1000, 2000, 4000, 8000, 12000].forEach(function (f, i) {
+      var lab = document.createElement("label");
+      lab.textContent = f >= 1000 ? (f / 1000) + "k" : f;
+      var sl = document.createElement("input");
+      sl.type = "range"; sl.min = 0; sl.max = 100; sl.value = 50;
+      sl.className = "eq9Slider"; sl.dataset.band = i;
+      sl.setAttribute("aria-label", "EQ " + f + " Hz");
+      sl.addEventListener("input", function () {
+        rigState.eq9[i] = +sl.value / 100;
+        pedalState.eq.on = true; if (board) board.pedals.eq.setOn(true);
+        rigChanged();
+      });
+      lab.appendChild(sl); eqBox.appendChild(lab);
+    });
+    $("ampToggle").addEventListener("click", function () {
+      rigState.amp.on = !rigState.amp.on; syncRigUI(); rigChanged();
+    });
+    $("transposeSlider").addEventListener("input", function () {
+      rigState.transpose = +this.value;
+      $("transposeLabel").textContent = (rigState.transpose > 0 ? "+" : "") + rigState.transpose;
+      rigChanged();
+    });
+    $("doublerSlider").addEventListener("input", function () {
+      rigState.doubler = +this.value / 100; rigChanged();
+    });
+    $("micType").addEventListener("change", function () { rigState.mic.type = this.value; rigChanged(); });
+    [["micDistance", "distance"], ["micPosition", "position"], ["micBlend", "blend"]]
+    .forEach(function (def) {
+      $(def[0]).addEventListener("input", function () {
+        rigState.mic[def[1]] = +this.value / 100; rigChanged();
+      });
+    });
+    $("irMix").addEventListener("input", function () { rigState.ir.mix = +this.value / 100; rigChanged(); });
+    $("eqHp").addEventListener("input", function () { rigState.hp = +this.value / 100; rigChanged(); });
+    $("eqLp").addEventListener("input", function () { rigState.lp = +this.value / 100; rigChanged(); });
+    $("parallelSlider").addEventListener("input", function () {
+      rigState.parallel = +this.value / 100; rigChanged();
+    });
+    $("irFile").addEventListener("change", function () {
+      var file = this.files && this.files[0]; if (!file) return;
+      ensureCtx();
+      file.arrayBuffer().then(function (buf) { return ctx.decodeAudioData(buf); })
+      .then(function (audio) {
+        var ch = audio.getChannelData(0), taps = [], peak = 0;
+        var n = Math.min(ch.length, 512);
+        for (var i = 0; i < n; i++) peak = Math.max(peak, Math.abs(ch[i]));
+        for (var j = 0; j < n; j++) taps.push(peak ? ch[j] / peak * 0.7 : 0);
+        rigState.ir = { name: file.name, mix: Math.max(rigState.ir.mix, 0.7), taps: taps };
+        pedalState.cab.on = true; if (board) board.pedals.cab.setOn(true);
+        syncRigUI(); rigChanged();
+        presetStatus("Custom IR loaded: " + file.name + " (" + n + " taps, mix " +
+          Math.round(rigState.ir.mix * 100) + "%)");
+      }).catch(function (e) { presetStatus("IR load failed: " + e.message); });
+      this.value = "";
+    });
+    renderOrder();
+    syncRigUI();
+  }
+  function renderOrder() {
+    var row = $("orderRow"); if (!row) return;
+    row.innerHTML = "";
+    rigState.order.forEach(function (name, i) {
+      var chip = document.createElement("span");
+      chip.className = "orderChip"; chip.draggable = true; chip.textContent = name;
+      chip.title = "Drag to reorder post effects";
+      chip.addEventListener("dragstart", function (e) { e.dataTransfer.setData("text/plain", i); });
+      chip.addEventListener("dragover", function (e) { e.preventDefault(); });
+      chip.addEventListener("drop", function (e) {
+        e.preventDefault();
+        var from = +e.dataTransfer.getData("text/plain");
+        var moved = rigState.order.splice(from, 1)[0];
+        rigState.order.splice(i, 0, moved);
+        renderOrder(); rigChanged();
+      });
+      var left = document.createElement("button");
+      left.type = "button"; left.textContent = "◀"; left.setAttribute("aria-label", "Move " + name + " earlier");
+      left.addEventListener("click", function () {
+        if (i === 0) return;
+        var t = rigState.order[i - 1]; rigState.order[i - 1] = name; rigState.order[i] = t;
+        renderOrder(); rigChanged();
+      });
+      chip.appendChild(left); row.appendChild(chip);
+    });
+  }
+  function syncRigUI() {
+    if (!$("ampGrid")) return;
+    document.querySelectorAll(".ampCard").forEach(function (c) {
+      c.classList.toggle("selected", c.dataset.amp === rigState.amp.type && rigState.amp.on);
+    });
+    $("ampToggle").textContent = rigState.amp.on ? "● Amp on" : "○ Amp off";
+    $("ampName").textContent = Rig.ampById(rigState.amp.type).name;
+    Object.keys(ampSliders).forEach(function (k) {
+      ampSliders[k].value = Math.round(rigState.amp[k] * 100);
+    });
+    $("transposeSlider").value = rigState.transpose;
+    $("transposeLabel").textContent = (rigState.transpose > 0 ? "+" : "") + rigState.transpose;
+    $("doublerSlider").value = Math.round(rigState.doubler * 100);
+    $("micType").value = rigState.mic.type;
+    $("micDistance").value = Math.round(rigState.mic.distance * 100);
+    $("micPosition").value = Math.round(rigState.mic.position * 100);
+    $("micBlend").value = Math.round(rigState.mic.blend * 100);
+    $("irMix").value = Math.round(rigState.ir.mix * 100);
+    $("irName").textContent = rigState.ir.name ? "IR: " + rigState.ir.name : "No custom IR";
+    document.querySelectorAll(".eq9Slider").forEach(function (sl) {
+      sl.value = Math.round((rigState.eq9[+sl.dataset.band] || 0.5) * 100);
+    });
+    $("eqHp").value = Math.round(rigState.hp * 100);
+    $("eqLp").value = Math.round(rigState.lp * 100);
+    $("parallelSlider").value = Math.round(rigState.parallel * 100);
+    renderOrder();
+  }
+  /* Scenes + setlists */
+  function renderScenes() {
+    var row = $("sceneRow"); if (!row) return;
+    row.innerHTML = "";
+    for (var i = 0; i < 8; i++) (function (i) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = currentScenes[i] ? currentScenes[i].name : "Scene " + (i + 1);
+      b.disabled = !currentScenes[i];
+      b.addEventListener("click", function () {
+        var base = currentStateAsPreset(currentPreset ? currentPreset.name : "Scene",
+          currentPreset ? currentPreset.id : null);
+        applyPreset(Rig.applyScene(base, currentScenes[i]));
+        presetStatus("Scene: " + currentScenes[i].name);
+      });
+      row.appendChild(b);
+    })(i);
+  }
+  function loadSetlists() {
+    try { return Rig.normalizeSetlists(JSON.parse(localStorage.getItem("gt-setlists") || "[]")); }
+    catch (e) { return []; }
+  }
+  function renderSetlists() {
+    var sel = $("setlistSelect"); if (!sel) return;
+    var lists = loadSetlists();
+    if (!lists.length) lists = [{ name: "My setlist", presetIds: [] }];
+    sel.innerHTML = "";
+    lists.forEach(function (l, i) {
+      var o = document.createElement("option");
+      o.value = i; o.textContent = l.name + " (" + l.presetIds.length + ")";
+      sel.appendChild(o);
+    });
+  }
+  /* Explorer / favorite / undo-redo */
+  function wireExplorer() {
+    if ($("presetSearch")) $("presetSearch").addEventListener("input", renderPresetChips);
+    if ($("presetFavOnly")) $("presetFavOnly").addEventListener("change", renderPresetChips);
+    if ($("presetFav")) $("presetFav").addEventListener("click", function () {
+      currentFavorite = !currentFavorite;
+      this.textContent = currentFavorite ? "★ Favorite" : "☆ Favorite";
+      markPresetEdited();
+    });
+    if ($("undoBtn")) $("undoBtn").addEventListener("click", function () {
+      var s = editHistory.undo();
+      if (s) { applyingHistory = true; applyPreset(s); applyingHistory = false; }
+    });
+    if ($("redoBtn")) $("redoBtn").addEventListener("click", function () {
+      var s = editHistory.redo();
+      if (s) { applyingHistory = true; applyPreset(s); applyingHistory = false; }
+    });
+    if ($("sceneSave")) $("sceneSave").addEventListener("click", function () {
+      if (currentScenes.length >= 8) { presetStatus("8 scenes max — delete by saving a new preset."); return; }
+      var pedals = {};
+      PEDAL_DEFS.forEach(function (d) {
+        pedals[d[0]] = { on: pedalState[d[0]].on, amount: pedalState[d[0]].amount / 100 };
+      });
+      currentScenes.push({ name: "Scene " + (currentScenes.length + 1), pedals: pedals });
+      renderScenes(); markPresetEdited();
+      presetStatus("Scene saved (" + currentScenes.length + "/8) — Save preset to keep it.");
+    });
+    if ($("setlistAdd")) $("setlistAdd").addEventListener("click", function () {
+      if (!currentPreset || !currentPreset.id) { presetStatus("Load/save a preset first."); return; }
+      var lists = loadSetlists();
+      if (!lists.length) lists = [{ name: "My setlist", presetIds: [] }];
+      lists[0].presetIds.push(currentPreset.id);
+      try { localStorage.setItem("gt-setlists", JSON.stringify(lists)); } catch (e) {}
+      renderSetlists(); presetStatus("Added to setlist (" + lists[0].presetIds.length + ").");
+    });
+    if ($("setlistNext")) $("setlistNext").addEventListener("click", function () {
+      var lists = loadSetlists(); if (!lists.length || !lists[0].presetIds.length) return;
+      var ids = lists[0].presetIds;
+      var idx = currentPreset ? ids.indexOf(currentPreset.id) : -1;
+      var nextId = ids[(idx + 1) % ids.length];
+      var next = Presets.FACTORY_PRESETS.concat(userPresets)
+        .find(function (p) { return p.id === nextId; });
+      if (next) applyPreset(next);
+    });
+  }
+  /* MIDI / expression (Web MIDI; Android USB MIDI surfaces here too) */
+  var midiMap = {}, midiLearnTarget = null;
+  try { midiMap = JSON.parse(localStorage.getItem("gt-midi-map") || "{}"); } catch (e) {}
+  function midiApply(target, v) {
+    if (target === "wah") { pedalState.wah.on = true; pedalState.wah.amount = Math.round(v * 100);
+      if (board) { board.pedals.wah.setOn(true); board.pedals.wah.setAmount(v); } syncGridPedal("wah"); }
+    else if (target === "master") { $("masterVol").value = Math.round(v * 100);
+      if (board) board.setMaster(v); }
+    else if (target === "ampGain") { rigState.amp.gain = v; rigState.amp.on = true; syncRigUI(); pushRig(); }
+    else if (target === "transpose") { rigState.transpose = Math.round(v * 24 - 12); syncRigUI(); pushRig(); }
+  }
+  function wireMidi() {
+    if (!$("midiBtn")) return;
+    $("midiLearn").addEventListener("click", function () {
+      midiLearnTarget = $("midiTarget").value;
+      $("midiStatus").textContent = "Move a MIDI CC / expression pedal to learn " + midiLearnTarget + "…";
+    });
+    $("midiBtn").addEventListener("click", function () {
+      if (!navigator.requestMIDIAccess) {
+        $("midiStatus").textContent = "Web MIDI not available in this browser/WebView.";
+        return;
+      }
+      navigator.requestMIDIAccess().then(function (access) {
+        var count = 0;
+        access.inputs.forEach(function (input) {
+          count++;
+          input.onmidimessage = function (msg) {
+            var data = Array.from(msg.data);
+            if (midiLearnTarget && (data[0] & 0xf0) === 0xb0) {
+              midiMap[data[1]] = midiLearnTarget;
+              try { localStorage.setItem("gt-midi-map", JSON.stringify(midiMap)); } catch (e) {}
+              $("midiStatus").textContent = "Learned CC" + data[1] + " → " + midiLearnTarget;
+              midiLearnTarget = null; return;
+            }
+            var act = Rig.midiAction(data, midiMap);
+            if (!act) return;
+            if (act.type === "cc") midiApply(act.target, act.value);
+            else if (act.type === "program") {
+              var all = Presets.FACTORY_PRESETS.concat(userPresets);
+              if (all[act.program % all.length]) applyPreset(all[act.program % all.length]);
+            } else if (act.type === "note") {
+              var scene = currentScenes[act.note % 8];
+              if (scene) applyPreset(Rig.applyScene(
+                currentStateAsPreset("Scene", currentPreset && currentPreset.id), scene));
+            }
+          };
+        });
+        $("midiStatus").textContent = "MIDI connected: " + count + " input(s).";
+      }).catch(function (e) { $("midiStatus").textContent = "MIDI failed: " + e.message; });
+    });
+  }
+  /* Tone-match wizard (EQ match only, honestly labeled) */
+  var tmDiSpec = null, tmTargetSpec = null;
+  function tmLoad(file, which) {
+    if (!file) return;
+    ensureCtx();
+    file.arrayBuffer().then(function (b) { return ctx.decodeAudioData(b); })
+    .then(function (audio) {
+      var spec = Rig.spectrum(audio.getChannelData(0), audio.sampleRate);
+      if (which === "di") tmDiSpec = spec; else tmTargetSpec = spec;
+      $("tmStatus").textContent = which.toUpperCase() + " loaded: " + file.name;
+    }).catch(function (e) { $("tmStatus").textContent = "Load failed: " + e.message; });
+  }
+  function wireToneMatch() {
+    if (!$("tmRun")) return;
+    $("tmDi").addEventListener("change", function () { tmLoad(this.files[0], "di"); });
+    $("tmTarget").addEventListener("change", function () { tmLoad(this.files[0], "target"); });
+    $("tmRun").addEventListener("click", function () {
+      if (!tmDiSpec || !tmTargetSpec) {
+        $("tmStatus").textContent = "Load both DI and target files first."; return;
+      }
+      rigState.eq9 = Rig.toneMatchEq(tmDiSpec, tmTargetSpec);
+      pedalState.eq.on = true; if (board) board.pedals.eq.setOn(true);
+      syncRigUI(); rigChanged();
+      $("tmStatus").textContent = "EQ match applied to 9-band EQ — save as a preset to keep this profile.";
+    });
+  }
+  buildRigUI(); wireExplorer(); wireMidi(); wireToneMatch();
+  renderScenes(); renderSetlists();
+
 
   renderPresetIconPicker();
   renderPresetChips();

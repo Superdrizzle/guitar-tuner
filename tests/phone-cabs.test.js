@@ -12,7 +12,7 @@ test("phone has an obvious Cabs button + current cab label in Pedals", () => {
   assert.match(html, /id="phoneCabsBtn"[^>]*aria-controls="cabPage"[^>]*>🔊 Cabs</);
   assert.match(html, /id="currentCabLabel"/);
   assert.match(html, /id="cabsBackBtn"[^>]*>← Back to pedals</);
-  assert.strictEqual([...html.matchAll(/class="cabCard"/g)].length, 15);
+  assert.strictEqual([...html.matchAll(/class="cabCard"/g)].length, 16);
 });
 
 test("phone CSS hides cab page until opened, hides phone button on tablet", () => {

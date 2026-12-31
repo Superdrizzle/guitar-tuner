@@ -7,7 +7,7 @@ const { execFileSync } = require("node:child_process");
 test("native engine wiring: gradle cmake, bridge, UI selectors", () => {
   const gradle = fs.readFileSync("app/build.gradle", "utf8");
   assert.ok(gradle.includes("externalNativeBuild"));
-  assert.ok(gradle.includes('versionName "0.15.2"'));
+  assert.ok(gradle.includes('versionName "0.16.0"'));
   const cmake = fs.readFileSync("app/src/main/cpp/CMakeLists.txt", "utf8");
   assert.ok(cmake.includes("aaudio"));
   const cpp = fs.readFileSync("app/src/main/cpp/native_engine.cpp", "utf8");
@@ -43,7 +43,7 @@ test("native engine wiring: gradle cmake, bridge, UI selectors", () => {
   const app = fs.readFileSync("app/src/main/assets/www/app.js", "utf8");
   assert.ok(app.includes("startNativeMonitor"));
   assert.ok(app.includes("Native engine unavailable")); // web fallback
-  assert.ok(app.includes("APP_VERSION='0.15.2'") || app.includes('APP_VERSION="0.15.2"') || app.includes("0.15.2"));
+  assert.ok(app.includes("APP_VERSION='0.16.0'") || app.includes('APP_VERSION="0.16.0"') || app.includes("0.16.0"));
 });
 
 test("native DSP compiles and passes host checks", (t) => {

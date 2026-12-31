@@ -38,6 +38,11 @@ public class NativeEngine {
                                        float p1, float p2, float p3);
     private native void nativeSetCab(int cabIndex);
     private native void nativeSetMaster(float v);
+    private native void nativeSetRig(boolean ampOn, int ampType, float gain,
+        float bass, float mid, float treble, float presence, float ampMaster,
+        float transpose, float doubler, int micType, float micDist,
+        float micPos, float micBlend, float irMix, float[] irTaps,
+        int o0, int o1, int o2, float parallel, float[] eq9, float hp, float lp);
     private native float nativeLatencyMs();
     private native String nativeStatus();
 
@@ -131,6 +136,57 @@ public class NativeEngine {
             JSONObject o = new JSONObject(json);
             nativeSetMaster((float) o.optDouble("master", 0.8));
             nativeSetCab(o.optInt("cab", 2));
+            JSONObject rig = o.optJSONObject("rig");
+            if (rig != null) {
+                JSONObject amp = rig.optJSONObject("amp");
+                JSONObject mic = rig.optJSONObject("mic");
+                JSONObject ir = rig.optJSONObject("ir");
+                String[] ampIds = {"clean","tweed","chime","crunch","highgain",
+                    "orange","dumble","plexi","bass"};
+                int ampType = 3;
+                if (amp != null) for (int i = 0; i < ampIds.length; i++)
+                    if (ampIds[i].equals(amp.optString("type"))) ampType = i;
+                String[] micIds = {"dynamic","ribbon","condenser"};
+                int micType = 0;
+                if (mic != null) for (int i = 0; i < micIds.length; i++)
+                    if (micIds[i].equals(mic.optString("type"))) micType = i;
+                float[] taps = new float[0];
+                if (ir != null && ir.optJSONArray("taps") != null) {
+                    JSONArray t = ir.optJSONArray("taps");
+                    taps = new float[Math.min(t.length(), 512)];
+                    for (int i = 0; i < taps.length; i++)
+                        taps[i] = (float) t.optDouble(i, 0);
+                }
+                float[] eq9 = new float[9];
+                java.util.Arrays.fill(eq9, 0.5f);
+                JSONArray e9 = rig.optJSONArray("eq9");
+                if (e9 != null) for (int i = 0; i < Math.min(9, e9.length()); i++)
+                    eq9[i] = (float) e9.optDouble(i, 0.5);
+                int[] order = {10, 11, 12};
+                JSONArray ord = rig.optJSONArray("order");
+                if (ord != null) for (int i = 0; i < Math.min(3, ord.length()); i++) {
+                    String n = ord.optString(i);
+                    order[i] = "chorus".equals(n) ? 10 : "delay".equals(n) ? 11 : 12;
+                }
+                nativeSetRig(
+                    amp != null && amp.optBoolean("on"), ampType,
+                    amp == null ? 0.45f : (float) amp.optDouble("gain", 0.45),
+                    amp == null ? 0.55f : (float) amp.optDouble("bass", 0.55),
+                    amp == null ? 0.65f : (float) amp.optDouble("mid", 0.65),
+                    amp == null ? 0.58f : (float) amp.optDouble("treble", 0.58),
+                    amp == null ? 0.6f : (float) amp.optDouble("presence", 0.6),
+                    amp == null ? 0.7f : (float) amp.optDouble("master", 0.7),
+                    (float) rig.optDouble("transpose", 0),
+                    (float) rig.optDouble("doubler", 0), micType,
+                    mic == null ? 0.3f : (float) mic.optDouble("distance", 0.3),
+                    mic == null ? 0.3f : (float) mic.optDouble("position", 0.3),
+                    mic == null ? 0.5f : (float) mic.optDouble("blend", 0.5),
+                    ir == null ? 0f : (float) ir.optDouble("mix", 0), taps,
+                    order[0], order[1], order[2],
+                    (float) rig.optDouble("parallel", 0), eq9,
+                    (float) rig.optDouble("hp", 0),
+                    (float) rig.optDouble("lp", 1));
+            }
             JSONArray pedals = o.optJSONArray("pedals");
             if (pedals == null) return;
             for (int i = 0; i < pedals.length() && i < 14; i++) {

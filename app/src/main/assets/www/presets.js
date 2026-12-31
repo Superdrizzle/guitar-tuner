@@ -12,13 +12,16 @@
 // research behind it and honest limitations.
 (function (global) {
   "use strict";
+  if (typeof Rig === "undefined" && typeof require !== "undefined") {
+    try { global.Rig = require("./rig.js"); } catch (e) {}
+  }
 
   var PEDAL_KEYS = ["gate", "compressor", "wah", "overdrive", "distortion",
     "fuzz", "vibe", "eq", "harmonizer", "synth", "chorus", "delay",
     "reverb", "cab"];
   var CAB_TYPES = ["twin", "ac30", "greenback", "champ", "slant",
     "orange412", "tweed410", "britstack", "recto412", "evh412",
-    "friedman412", "hiwatt412", "deluxe112", "bogner212", "metalstack"];
+    "friedman412", "hiwatt412", "deluxe112", "bogner212", "metalstack", "bass810"];
   // Extra per-pedal params beyond on/amount, with defaults (0..1).
   var PEDAL_PARAMS = {
     wah: { park: 0.5 },
@@ -70,7 +73,12 @@
       icon = PEDAL_KEYS.find(function (k) { return pedals[k].on && k !== "cab"; })
         || DEFAULT_ICON;
     }
+    var RigRef = (typeof Rig !== "undefined") ? Rig : null;
     return {
+      rig: RigRef ? RigRef.normalizeRig(input.rig) : (input.rig || null),
+      tags: Array.isArray(input.tags) ? input.tags.filter(function(t){return typeof t==="string";}).slice(0,8) : [],
+      favorite: !!input.favorite,
+      scenes: RigRef ? RigRef.normalizeScenes(input.scenes) : [],
       icon: icon,
       id: typeof input.id === "string" && input.id ? input.id : null,
       name: (typeof input.name === "string" && input.name.trim())
@@ -84,7 +92,7 @@
   }
 
   // Compact factory definition helper: only listed pedals are on.
-  function factory(id, name, description, master, on, icon) {
+  function factory(id, name, description, master, on, icon, rig, tags) {
     var pedals = {};
     Object.keys(on).forEach(function (key) {
       var spec = on[key];
@@ -94,7 +102,7 @@
     // (e.g. harmonizer parked at +12 for a Whammy-style octave solo).
     return normalizePreset({
       id: "factory-" + id, name: name, description: description,
-      factory: true, master: master, pedals: pedals, icon: icon
+      factory: true, master: master, pedals: pedals, icon: icon, rig: rig, tags: tags
     });
   }
   function ready(preset, key, amount, params) {
@@ -208,6 +216,32 @@
       }), "wah", 0.3, { park: 0.5 })
   ];
 
+  // v0.16.0 amp-head factory presets (rig layer)
+  function ampRig(type,gain,extra){ var r={amp:{on:true,type:type,gain:gain}}; if(extra)Object.keys(extra).forEach(function(k){r[k]=extra[k];}); return r; }
+  FACTORY_PRESETS.push(
+    factory("amp-clean","Amp: American Clean","Clean amp head into Twin cab, springy room.",0.9,
+      {compressor:{amount:0.35},reverb:{amount:0.35},cab:{amount:0.6,type:"twin"}},"compressor",ampRig("clean",0.35),["amp","clean"]),
+    factory("amp-tweed","Amp: Tweed Breakup","Tweed head pushed to breakup, volume-knob cleans.",0.8,
+      {reverb:{amount:0.25},cab:{amount:0.55,type:"tweed410"}},"overdrive",ampRig("tweed",0.62),["amp","blues"]),
+    factory("amp-chime","Amp: British Chime","Chime head + AC30 cab, jangle and edge.",0.85,
+      {chorus:{amount:0.2},reverb:{amount:0.3},cab:{amount:0.62,type:"ac30"}},"chorus",ampRig("chime",0.5),["amp","clean"]),
+    factory("amp-crunch","Amp: British Crunch","Crunch head into Greenback 4x12.",0.75,
+      {delay:{amount:0.2,params:{time:0.5}},cab:{amount:0.55,type:"greenback"}},"overdrive",ampRig("crunch",0.58),["amp","rock"]),
+    factory("amp-metal","Amp: Modern Metal","High-gain head, gate tight, Recto cab, transpose ready.",0.5,
+      {gate:{amount:0.55},eq:{amount:0.85,params:{bass:0.58,mid:0.4,treble:0.6}},cab:{amount:0.55,type:"recto412"}},"distortion",ampRig("highgain",0.72),["amp","metal"]),
+    factory("amp-orange","Amp: Orange Doom","Orange-style head, thick fuzz bark, slow riffing.",0.5,
+      {fuzz:{amount:0.3},reverb:{amount:0.3},cab:{amount:0.5,type:"orange412"}},"fuzz",ampRig("orange",0.65),["amp","doom"]),
+    factory("amp-smooth","Amp: Boutique Smooth","Smooth singing lead, delay wash.",0.8,
+      {compressor:{amount:0.3},delay:{amount:0.32,params:{time:0.58}},reverb:{amount:0.35},cab:{amount:0.55,type:"bogner212"}},"overdrive",ampRig("dumble",0.55),["amp","lead"]),
+    factory("bass-clean","Bass: Clean Funk","Bass amp + 8x10 cab, compressor snap. Bass guitar.",0.9,
+      {gate:{amount:0.3},compressor:{amount:0.55},eq:{amount:0.85,params:{bass:0.62,mid:0.55,treble:0.58}},cab:{amount:0.6,type:"bass810"}},"compressor",ampRig("bass",0.4),["bass","clean"]),
+    factory("bass-drive","Bass: Driven Rock","Driven bass, mid growl, 8x10 thump.",0.8,
+      {gate:{amount:0.4},overdrive:{amount:0.45},eq:{amount:0.85,params:{bass:0.6,mid:0.68,treble:0.5}},cab:{amount:0.55,type:"bass810"}},"overdrive",ampRig("bass",0.62),["bass","rock"]),
+    factory("drop-tune","Drop Tune (Transpose -2)","Transpose down a whole step without retuning, crunch amp.",0.8,
+      {gate:{amount:0.45},cab:{amount:0.55,type:"slant"}},"distortion",ampRig("crunch",0.6,{transpose:-2}),["transpose","metal"]),
+    factory("stereo-wide","Stereo Doubler Clean","Doubler stereo width over clean amp + chorus.",0.9,
+      {compressor:{amount:0.4},chorus:{amount:0.35},reverb:{amount:0.4},cab:{amount:0.6,type:"twin"}},"chorus",ampRig("clean",0.35,{doubler:0.8}),["clean","stereo"])
+  );
   var FACTORY_ICONS = {
     "factory-vintage-strat": "overdrive", "factory-jimi-strat": "fuzz",
     "factory-classic-rock-les-paul": "overdrive", "factory-purple-rain": "chorus",

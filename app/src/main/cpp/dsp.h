@@ -98,6 +98,16 @@ public:
   PedalParam params[P_COUNT];
   std::atomic<int> cabType{2};
   std::atomic<float> master{0.8f};
+  // Rig layer v0.16.0 (amp/transpose/doubler/mic/IR/order/eq9)
+  std::atomic<bool> ampOn{false}; std::atomic<int> ampType{3};
+  std::atomic<float> ampGain{0.45f},ampBass{0.55f},ampMid{0.65f},ampTreble{0.58f},
+    ampPresence{0.6f},ampMaster{0.7f},transpose{0},doubler{0},parallel{0};
+  std::atomic<int> micType{0};
+  std::atomic<float> micDist{0.3f},micPos{0.3f},micBlend{0.5f},irMix{0},eqHp{0},eqLp{1};
+  std::atomic<float> eq9[9]; std::atomic<int> postOrder[3];
+  std::vector<float> irTaps; std::atomic<bool> irDirty{false};
+  void setIR(const std::vector<float>&t){ irTaps=t; irDirty=true; }
+  void markRigDirty(){ rigDirty=true; }
   void init(float sampleRate){
     sr=sampleRate;
     for(int i=0;i<P_COUNT;i++){mix[i]=0;amt[i]=params[i].amount.load();was[i]=false;}
@@ -124,7 +134,12 @@ public:
       allpasses[i].pos=0;}
     verbPre.init((int)(sr*0.03f));
     for(int i=0;i<1024;i++)hann[i]=std::sin(M_PI*i/1024);
-    cabDirty=true;eqDirty=true;
+    cabDirty=true;eqDirty=true;rigDirty=true;
+    for(int i=0;i<9;i++)eq9[i].store(0.5f);
+    postOrder[0].store(10);postOrder[1].store(11);postOrder[2].store(12);
+    transLine.init((int)(sr*0.16f));transLP.set(3,7000,0.7f,sr);
+    dblLine.init((int)(sr*0.05f));
+    for(int i=0;i<512;i++)irHist[i]=0; irPos=0;
   }
   void setPedal(int i,bool on,float amount,float p1,float p2,float p3){
     if(i<0||i>=P_COUNT)return;
@@ -132,7 +147,8 @@ public:
     params[i].p1.store(p1);params[i].p2.store(p2);params[i].p3.store(p3);
     if(i==P_CAB)cabDirty=true; if(i==P_EQ)eqDirty=true;
   }
-  void process(const float*in,float*out,int frames){
+  void process(const float*in,float*out,int frames){ processStereo(in,out,nullptr,frames); }
+  void processStereo(const float*in,float*out,float*outR,int frames){
     // block control
     bool act[P_COUNT];
     for(int i=0;i<P_COUNT;i++){
@@ -142,6 +158,7 @@ public:
       was[i]=act[i];
       mixT[i]=on?1:0;amtT[i]=params[i].amount.load(std::memory_order_relaxed);
     }
+    if(rigDirty)applyRig();
     if(cabDirty||std::fabs(amt[P_CAB]-cabAmtApplied)>0.02f)applyCab();
     if(act[P_EQ]&&(eqDirty||std::fabs(amt[P_EQ]-eqAmtApplied)>0.02f)){
       eqDirty=false;eqAmtApplied=amt[P_EQ];float a=amt[P_EQ];
@@ -163,6 +180,14 @@ public:
         amt[i]+=0.001f*(amtT[i]-amt[i]);
       }
       float x=in[n]; if(!std::isfinite(x))x=0;
+      if(transpose.load(std::memory_order_relaxed)!=0){
+        float ratio=std::pow(2.0f,transpose.load()/12),win=0.11f*sr;
+        transLine.write(x);
+        transPhase+=(1-ratio)/win;transPhase-=std::floor(transPhase);
+        float p1=transPhase,p2=p1<0.5f?p1+0.5f:p1-0.5f;
+        x=transLP.tick(transLine.read(96+p1*win)*hann[(int)(p1*1024)&1023]
+          +transLine.read(96+p2*win)*hann[(int)(p2*1024)&1023])*1.15f;
+      }
       bool ctrl16=(ctrl++&15)==0;
       if(act[P_GATE]){
         float a=amt[P_GATE],th=0.0035f+a*a*0.085f;
@@ -228,7 +253,24 @@ public:
         x=x*(1-0.45f*m)+(x*0.55f+wet*0.6f)*m;
       }
       if(act[P_EQ]){float wet=eqTreble.tick(eqMid.tick(eqBass.tick(x)));
+        wet=eqHP.tick(wet);
+        for(int bi=0;bi<9;bi++)wet=eq9B[bi].tick(wet);
+        wet=eqLP.tick(wet);
         x=x*(1-mix[P_EQ])+wet*mix[P_EQ];}
+      if(ampOn.load(std::memory_order_relaxed)){
+        static const float drives[9]={0.35f,0.8f,0.7f,1.25f,2.1f,1.5f,1.0f,1.6f,0.45f};
+        static const float sags[9]={0.25f,0.7f,0.4f,0.45f,0.3f,0.55f,0.6f,0.65f,0.2f};
+        int at=std::max(0,std::min(8,ampType.load()));
+        float v=ampHP.tick(x);
+        v=ampBassB.tick(ampMidB.tick(v));
+        sagEnv+=cSag*(std::fabs(v)-sagEnv);
+        float sag=1-sags[at]*0.45f*std::min(1.0f,sagEnv*3);
+        float k=(0.4f+ampGain.load()*3.2f)*drives[at]*sag;
+        v=std::tanh(k*v+0.12f*k*v*v)/(0.55f+0.45f*std::tanh(k));
+        v=ampPres.tick(ampTrebleB.tick(v));
+        v=ampLP.tick(v);
+        x=v*(0.35f+ampMaster.load()*0.95f)/(0.65f+drives[at]*0.42f);
+      }
       if(act[P_HARM]){
         float semis=std::lround(amt[P_HARM]*24-12);
         float ratio=std::pow(2.0f,semis/12),win=0.11f*sr;
@@ -248,6 +290,8 @@ public:
         float m=mix[P_SYNTH];
         x=x*(1-a*0.5f*m)+osc*synthEnv*(0.16f+a*0.5f)*m;
       }
+      float postDry=x;
+      auto fxChorus=[&](){
       if(act[P_CHORUS]){
         float a=amt[P_CHORUS],rate=0.25f+a*2.2f;
         lfoPhase+=rate/sr;lfoPhase-=std::floor(lfoPhase);
@@ -260,17 +304,21 @@ public:
         float m=mix[P_CHORUS];
         x=x*(1-0.28f*m)+wet*(0.4f+a*0.3f)*m;
       }
+      };
+      auto fxDelay=[&](){
       if(act[P_DELAY]){
         float a=amt[P_DELAY];
         float echo=delayLine.read(delayTime*sr);
         delayDamp+=cDamp*(echo-delayDamp);
         float fb=std::tanh(delayHP.tick(delayDamp)*1.4f)*0.72f;
-        delayLine.write(x+fb*(0.16f+a*0.6f));
+        delayLine.write((parallel.load()>0?postDry:x)+fb*(0.16f+a*0.6f));
         x+=echo*(0.15f+a*0.48f)*mix[P_DELAY];
       }
+      };
+      auto fxReverb=[&](){
       if(act[P_REVERB]){
         float a=amt[P_REVERB],fb=0.7f+a*0.24f;
-        verbPre.write(x);
+        verbPre.write(parallel.load()>0?postDry:x);
         float pre=verbPre.read(0.012f*sr),wet=0;
         for(int i=0;i<8;i++){auto&c=combs[i];float y=c.buf[c.pos];
           c.lp+=0.68f*(y-c.lp);c.buf[c.pos]=pre*0.24f+c.lp*fb;
@@ -280,19 +328,43 @@ public:
           float v=wet+y*0.5f;ap.buf[ap.pos]=v;
           ap.pos=ap.pos+1==(int)ap.buf.size()?0:ap.pos+1;wet=y-v*0.5f;}
         float m=mix[P_REVERB];
-        x=x*(1-a*0.4f*m)+wet*(0.55f+a*1.5f)*m;
+        x=parallel.load()>0?x+wet*(0.55f+a*1.5f)*m*parallel.load():x*(1-a*0.4f*m)+wet*(0.55f+a*1.5f)*m;
       }
+      };
+      for(int oi=0;oi<3;oi++){int fx=postOrder[oi].load(std::memory_order_relaxed);
+        if(fx==10)fxChorus();else if(fx==11)fxDelay();else fxReverb();}
       if(act[P_CAB]){
         float y=x;
         for(int i=0;i<cabCount;i++)y=cabSections[i].tick(y);
         y*=cabGain;
         x=x*(1-mix[P_CAB])+y*mix[P_CAB];
       }
+      if(act[P_CAB]){
+        float micWet=micLP.tick(micPeak.tick(micHP.tick(x)));
+        float bl=micBlend.load()*0.7f;
+        x=x*(1-bl)+micWet*bl;
+      }
+      if(irMix.load()>0&&!irTaps.empty()){
+        irHist[irPos]=x;float acc=0;
+        int nt=std::min<int>(irTaps.size(),512);
+        for(int ti=0;ti<nt;ti++)acc+=irHist[(irPos-ti)&511]*irTaps[ti];
+        irPos=(irPos+1)&511;
+        x=x*(1-irMix.load())+acc*irMix.load();
+      }
       float dc=x-dcX+0.995f*dcY;dcX=x;dcY=dc;
       float y=dc*master.load(std::memory_order_relaxed);
       float ay=std::fabs(y);
       if(ay>0.85f)y=(y<0?-1:1)*(0.85f+0.15f*std::tanh((ay-0.85f)/0.15f));
-      out[n]=std::isfinite(y)?clampf(y,-1,1):0;
+      float yy=std::isfinite(y)?clampf(y,-1,1):0;
+      out[n]=yy;
+      if(outR){
+        dblLine.write(yy);
+        dblPhase+=0.35f/sr;dblPhase-=std::floor(dblPhase);
+        float dly=(11+std::sin(dblPhase*2*M_PI)*2.5f)*sr/1000;
+        float wet=dblLine.read(dly);float d=doubler.load();
+        outR[n]=clampf(yy*(1-d*0.55f)+wet*d*0.85f,-1,1);
+        out[n]=clampf(yy*(1-d*0.15f)+dblLine.read(0.004f*sr)*d*0.3f,-1,1);
+      }
     }
   }
 private:
@@ -319,8 +391,34 @@ private:
   Biquad cabSections[10];int cabCount=10;float cabGain=0.86f;
   bool cabDirty=true;float cabAmtApplied=-1;
   float dcX=0,dcY=0;
+  DelayLine transLine,dblLine;Biquad transLP;
+  float transPhase=0,dblPhase=0,sagEnv=0,cSag=0.001f;
+  Biquad ampBassB,ampMidB,ampTrebleB,ampPres,ampHP,ampLP;
+  Biquad micLP,micPeak,micHP,eq9B[9],eqHP,eqLP;
+  float irHist[512]={};int irPos=0;bool rigDirty=true;
+  void applyRig(){
+    cSag=tau(0.08f,sr);
+    auto db=[](float v){return (v-0.5f)*20;};
+    ampHP.set(0,ampType.load()==8?35:70,0.7f,sr);
+    ampBassB.set(5,180,0.8f,sr,db(ampBass.load()));
+    ampMidB.set(1,650,0.8f,sr,db(ampMid.load()));
+    ampTrebleB.set(6,3200,0.8f,sr,db(ampTreble.load()));
+    ampPres.set(1,5200,1.1f,sr,db(ampPresence.load())*0.7f);
+    ampLP.set(3,ampType.load()==8?9000:7500,0.7f,sr);
+    float micTop=micType.load()==1?6500:micType.load()==2?11000:8500;
+    micLP.set(3,micTop*(1-micDist.load()*0.45f)*(1-micPos.load()*0.35f),0.7f,sr);
+    micPeak.set(1,2800-micPos.load()*1400,1.2f,sr,
+      (micType.load()==0?3:micType.load()==2?1.5f:-1)*(1-micPos.load()*0.7f));
+    micHP.set(0,55+micDist.load()*90,0.7f,sr);
+    const float freqs[9]={63,125,250,500,1000,2000,4000,8000,12000};
+    for(int i=0;i<9;i++)eq9B[i].set(1,freqs[i],1.1f,sr,(eq9[i].load()-0.5f)*24);
+    eqHP.set(0,20+eqHp.load()*eqHp.load()*380,0.7f,sr);
+    float lpv=1-eqLp.load();
+    eqLP.set(3,18000-lpv*lpv*14000,0.7f,sr);
+    rigDirty=false;
+  }
   void applyCab(){
-    int t=clampf(cabType.load(),0,14);
+    int t=clampf(cabType.load(),0,15);
     const CabModel&model=kCabs[t];
     float bright=0.72f+amt[P_CAB]*0.62f;
     for(int i=0;i<model.count;i++){

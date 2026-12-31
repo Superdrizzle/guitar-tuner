@@ -195,6 +195,7 @@ test("every factory preset renders finite and unclipped", () => {
       if (src.params) Object.assign(p.state[key], src.params);
       if (key === "cab") p.state.cab.type = src.type;
     }
+    if (preset.rig) { p.rig = preset.rig; p.rigDirty = true; }
     const out = run(p, inp);
     assert.ok(out.every(Number.isFinite), preset.name + " finite");
     assert.ok(peak(out) <= 1, preset.name + " peak " + peak(out));

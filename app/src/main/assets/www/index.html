@@ -158,7 +158,22 @@
   <p class="hint" id="currentCabLabel" aria-live="polite">Cabinet: Marshall 4×12 Greenback — tap Cabs to change.</p>
   <h3 class="presetTitle">🎚 Presets</h3>
   <p class="hint">Tap a preset to load the whole board (pedals, cabinet, master). Factory presets are read-only — tweak one and Save to keep your own copy (★ = yours).</p>
+  <div class="row presetRow">
+    <input id="presetSearch" type="search" placeholder="🔎 Search presets / tags" aria-label="Search presets">
+    <label><input id="presetFavOnly" type="checkbox"> ★ Favorites</label>
+    <button id="presetFav" type="button">☆ Favorite</button>
+    <button id="undoBtn" type="button">↩ Undo</button>
+    <button id="redoBtn" type="button">↪ Redo</button>
+  </div>
   <div id="presetChips" class="presetChips"></div>
+  <div class="row presetRow" id="sceneRow" aria-label="Scenes"></div>
+  <div class="row presetRow">
+    <button id="sceneSave" type="button">Save scene</button>
+    <select id="setlistSelect" aria-label="Setlist"></select>
+    <button id="setlistAdd" type="button">＋ Add preset to setlist</button>
+    <button id="setlistNext" type="button">Next in setlist ›</button>
+  </div>
+  <label class="hint"><input id="globalLock" type="checkbox"> Global Lock (keep gate, transpose, doubler + output across presets)</label>
   <p class="hint">Preset icon — pick one of the pedal icons for your preset, or make a new preset straight from an icon:</p>
   <div id="presetIconPicker" class="presetIconPicker" role="radiogroup" aria-label="Preset icon"></div>
   <div class="row presetRow">
@@ -187,6 +202,47 @@
   <div id="pedalPanel"></div><div id="pedalGrid"></div>
   <label for="masterVol" class="tuningLabel">Master volume</label>
   <input id="masterVol" type="range" min="0" max="100" value="80">
+  <h3 class="presetTitle">🎸 Amp + Rig</h3>
+  <div id="ampGrid" class="ampGrid"></div>
+  <div class="row"><button id="ampToggle" type="button">Amp off</button>
+    <span id="ampName" class="hint"></span></div>
+  <div id="ampSliders"></div>
+  <label class="paramLabel">Transpose <span id="transposeLabel">0</span> semitones</label>
+  <input id="transposeSlider" type="range" min="-12" max="12" step="1" value="0">
+  <label class="paramLabel">Doubler (stereo width)</label>
+  <input id="doublerSlider" type="range" min="0" max="100" value="0">
+  <h4>🎙 Mic + IR</h4>
+  <div class="row"><select id="micType" aria-label="Mic type">
+    <option value="dynamic">Dynamic mic</option><option value="ribbon">Ribbon mic</option>
+    <option value="condenser">Condenser mic</option></select>
+    <label class="presetFile">📁 Load IR WAV<input id="irFile" type="file" accept="audio/*,.wav" hidden></label>
+    <span id="irName" class="hint">No custom IR</span></div>
+  <label class="paramLabel">Mic distance</label><input id="micDistance" type="range" min="0" max="100" value="30">
+  <label class="paramLabel">Mic position (center→edge)</label><input id="micPosition" type="range" min="0" max="100" value="30">
+  <label class="paramLabel">Mic blend</label><input id="micBlend" type="range" min="0" max="100" value="50">
+  <label class="paramLabel">Custom IR mix</label><input id="irMix" type="range" min="0" max="100" value="0">
+  <h4>🎚 9-Band EQ (with EQ pedal on)</h4>
+  <div id="eq9Sliders" class="eq9"></div>
+  <label class="paramLabel">High-pass</label><input id="eqHp" type="range" min="0" max="100" value="0">
+  <label class="paramLabel">Low-pass</label><input id="eqLp" type="range" min="0" max="100" value="100">
+  <h4>🔀 Post chain order (drag or tap ◀ ▶)</h4>
+  <div id="orderRow" class="row"></div>
+  <label class="paramLabel">Parallel delay/reverb blend</label>
+  <input id="parallelSlider" type="range" min="0" max="100" value="0">
+  <h4>🎛 MIDI / Expression</h4>
+  <div class="row"><button id="midiBtn" type="button">Connect MIDI</button>
+    <select id="midiTarget" aria-label="MIDI learn target">
+      <option value="wah">Wah amount</option><option value="master">Master volume</option>
+      <option value="ampGain">Amp gain</option><option value="transpose">Transpose</option>
+    </select><button id="midiLearn" type="button">Learn CC</button></div>
+  <p id="midiStatus" class="hint">Web MIDI where available; program change / notes select presets &amp; scenes.</p>
+  <h4>🧬 Tone Match (EQ match — not Neural Capture)</h4>
+  <p class="hint">Record/load a DI take and a target amp take; we compute a 9-band EQ match profile. It matches spectrum, it does not capture amp dynamics like ML capture.</p>
+  <div class="row">
+    <label class="presetFile">DI file<input id="tmDi" type="file" accept="audio/*" hidden></label>
+    <label class="presetFile">Target file<input id="tmTarget" type="file" accept="audio/*" hidden></label>
+    <button id="tmRun" type="button">Compute EQ match</button></div>
+  <p id="tmStatus" class="hint"></p>
 </section>
 
 <section class="card" id="cabPage" aria-label="Cabinet selection">
@@ -194,7 +250,7 @@
     <h2>🔊 Cabinets</h2>
     <button id="cabsBackBtn" type="button">← Back to pedals</button>
   </div>
-  <p class="hint">15 modeled cabinets (not captured IRs, style models — no logos). Tap to load (turns Cab Sim on); Cab Sim slider = darkness to brightness.</p>
+  <p class="hint">16 modeled cabinets (not captured IRs, style models — no logos). Tap to load (turns Cab Sim on); Cab Sim slider = darkness to brightness.</p>
   <div class="cabGrid">
     <div class="cabCard" data-cab="twin" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/twin.jpg" alt="2x12 open-back combo cabinet with silver grille" loading="lazy" decoding="async">
       <h3>Fender Twin 2×12</h3><p>Open-back American clean — glassy Strat sparkle, scooped mids, springy low end. The surf / indie clean cab.</p></div>
@@ -226,6 +282,8 @@
       <h3>Oversized 2×12</h3><p>Bogner-style oversized 2×12 — 4×12-sized lows in a smaller box, focused mids. The gigging cab.</p></div>
     <div class="cabCard" data-cab="metalstack" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/metalstack.jpg" alt="Metal full stack, two stacked oversized black 4x12 cabinets" loading="lazy" decoding="async">
       <h3>Metal Full Stack 8×12</h3><p>Two oversized 4×12s — maximum low-end weight, scooped mids, aggressive presence. The stadium metal stack.</p></div>
+    <div class="cabCard" data-cab="bass810" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/bass810.jpg" alt="Bass 8x10 refrigerator cabinet" loading="lazy" decoding="async">
+      <h3>Bass 8×10 Fridge</h3><p>Sealed 8x10 bass cab — deep lows, mid punch, tweeter top. For bass amp presets.</p></div>
   </div>
 </section>
 <section class="card" id="metroCard">
@@ -256,6 +314,7 @@
 <script src="input.js"></script>
 <script src="pitch.js"></script>
 <script src="pedals.js"></script>
+<script src="rig.js"></script>
 <script src="presets.js"></script>
 <script src="app.js"></script>
 <script src="looper.js"></script>

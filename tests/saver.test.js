@@ -164,9 +164,9 @@ test("static: native download guard, MediaStore, legacy permission, SAF, provide
   assert.match(provider, /outside GuitarTuner folders/);
 });
 
-test("version bumped to 0.15.2 everywhere", () => {
-  assert.match(read("app/build.gradle"), /versionName "0\.15\.2"/);
-  assert.match(read("app/build.gradle"), /versionCode 34/);
+test("version bumped to 0.16.0 everywhere", () => {
+  assert.match(read("app/build.gradle"), /versionName "0\.16\.0"/);
+  assert.match(read("app/build.gradle"), /versionCode 35/);
   assert.match(read("app/src/main/assets/www/app.js"),
-    /APP_VERSION='0\.15\.2'/);
+    /APP_VERSION='0\.16\.0'/);
 });

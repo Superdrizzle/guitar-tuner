@@ -149,10 +149,17 @@ const CAB_MODELS={
   bogner212:{gain:0.84,sections:[['highpass',76,0.8,0],['peak',92,1.0,5.0],['peak',300,1.0,1.6],
     ['peak',750,1.2,1.2],['peak',2000,1.4,-1.6],['peak',3000,1.5,3.2],['peak',4500,1.8,-1.0],
     ['lowpass',4800,0.7,0],['lowpass',5600,0.7,0],['lowpass',6600,0.7,0]]},
+  bass810:{gain:0.88,sections:[['highpass',38,0.8,0],['peak',55,1.0,5.0],['peak',120,1.0,2.5],
+    ['peak',400,1.0,-1.5],['peak',900,1.2,1.5],['peak',2500,1.5,2.0],['peak',4500,1.8,1.0],
+    ['lowpass',5200,0.7,0],['lowpass',6500,0.7,0],['lowpass',8000,0.7,0]]},
   metalstack:{gain:0.82,sections:[['highpass',66,0.8,0],['peak',78,1.0,7.0],['peak',220,1.0,2.0],
     ['peak',600,1.1,-2.0],['peak',1400,1.3,-2.0],['peak',2800,1.5,4.2],['peak',4500,1.8,1.0],
     ['lowpass',4400,0.7,0],['lowpass',5200,0.7,0],['lowpass',6200,0.7,0]]}
 };
+const AMP_MODELS={clean:{drive:0.35,sag:0.25},tweed:{drive:0.8,sag:0.7},
+chime:{drive:0.7,sag:0.4},crunch:{drive:1.25,sag:0.45},highgain:{drive:2.1,sag:0.3},
+orange:{drive:1.5,sag:0.55},dumble:{drive:1.0,sag:0.6},plexi:{drive:1.6,sag:0.65},
+bass:{drive:0.45,sag:0.2}};
 class PedalProcessor extends AudioWorkletProcessor{
   constructor(){
     super();
@@ -167,7 +174,13 @@ class PedalProcessor extends AudioWorkletProcessor{
     this.mix={};this.amt={};
     for(const k in this.state){this.mix[k]=0;this.amt[k]=this.state[k].amount;}
     this.keys=Object.keys(this.state);this.smoothC=tauCoeff(0.012,sr);this.amtC=tauCoeff(0.03,sr);
+    this.rig={amp:{on:false,type:'crunch',gain:.45,bass:.55,mid:.65,treble:.58,presence:.6,master:.7},
+      transpose:0,doubler:0,mic:{type:'dynamic',distance:.3,position:.3,blend:.5},
+      ir:{name:'',mix:0,taps:[]},order:['chorus','delay','reverb'],parallel:0,
+      eq9:[.5,.5,.5,.5,.5,.5,.5,.5,.5],hp:0,lp:1};
+    this.rigDirty=true;
     this.port.onmessage=(e)=>{const m=e.data;
+      if(m.type==='rig'&&m.rig){this.rig=m.rig;this.rigDirty=true;this.cabDirty=true;this.eqDirty=true;return;}
       if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;
         if(m.pedal==='cab')this.cabDirty=true;
         if(m.pedal==='eq')this.eqDirty=true;}};
@@ -240,8 +253,40 @@ class PedalProcessor extends AudioWorkletProcessor{
     // modeled cab cascade (10 biquads max)
     this.cabSections=[];for(let i=0;i<10;i++)this.cabSections.push(new Biquad());
     this.cabType='greenback';this.cabDirty=true;this.cabGain=1.2;this.cabAmtApplied=-1;
+    // rig layer v0.16.0
+    this.transLine=new DelayLine(Math.ceil(sr*0.16));this.transPhase=0;
+    this.transLP=new Biquad();this.transLP.set('lowpass',7000,0.7,sr);
+    this.ampBass=new Biquad();this.ampMid=new Biquad();this.ampTreble=new Biquad();
+    this.ampPres=new Biquad();this.ampHP=new Biquad();this.ampLP=new Biquad();
+    this.sagEnv=0;this.cSag=tauCoeff(0.08,sr);
+    this.micLP=new Biquad();this.micPeak=new Biquad();this.micHP=new Biquad();
+    this.eq9B=[];for(let i=0;i<9;i++)this.eq9B.push(new Biquad());
+    this.eqHP=new Biquad();this.eqLP=new Biquad();
+    this.irHist=new Float32Array(512);this.irPos=0;
+    this.dblLine=new DelayLine(Math.ceil(sr*0.05));this.dblPhase=0;
     // output DC blocker
     this.dcX=0;this.dcY=0;
+  }
+  applyRig(){
+    const r=this.rig,a=r.amp,sr=this.sr;
+    const db=v=>(v-0.5)*20;
+    this.ampHP.set('highpass',a.type==='bass'?35:70,0.7,sr);
+    this.ampBass.set('lowshelf',180,0.8,sr,db(a.bass));
+    this.ampMid.set('peak',650,0.8,sr,db(a.mid));
+    this.ampTreble.set('highshelf',3200,0.8,sr,db(a.treble));
+    this.ampPres.set('peak',5200,1.1,sr,db(a.presence)*0.7);
+    this.ampLP.set('lowpass',a.type==='bass'?9000:7500,0.7,sr);
+    const mic=r.mic;
+    const micTop=mic.type==='ribbon'?6500:mic.type==='condenser'?11000:8500;
+    this.micLP.set('lowpass',micTop*(1-mic.distance*0.45)*(1-mic.position*0.35),0.7,sr);
+    this.micPeak.set('peak',2800-mic.position*1400,1.2,sr,
+      (mic.type==='dynamic'?3:mic.type==='condenser'?1.5:-1)*(1-mic.position*0.7));
+    this.micHP.set('highpass',55+mic.distance*90,0.7,sr);
+    const freqs=[63,125,250,500,1000,2000,4000,8000,12000];
+    for(let i=0;i<9;i++)this.eq9B[i].set('peak',freqs[i],1.1,sr,((r.eq9[i]||0.5)-0.5)*24);
+    this.eqHP.set('highpass',20+Math.pow(r.hp||0,2)*380,0.7,sr);
+    this.eqLP.set('lowpass',18000-Math.pow(1-(r.lp===undefined?1:r.lp),2)*14000,0.7,sr);
+    this.rigDirty=false;
   }
   applyCab(){
     const type=this.state.cab.type||'greenback';
@@ -321,6 +366,7 @@ class PedalProcessor extends AudioWorkletProcessor{
       }
       mix[k]=mixA[ki];amt[k]=amtA[ki]; // keep objects synced for applyCab/tests
     }
+    if(this.rigDirty)this.applyRig();
     if(this.cabDirty||Math.abs(amtA[13]-this.cabAmtApplied)>0.02)this.applyCab();
     // Per-block control updates (were per-sample exp/log/trig/alloc):
     if(actA[7]&&(this.eqDirty||Math.abs(amtA[7]-this.eqAmtApplied)>0.02)){
@@ -349,6 +395,14 @@ class PedalProcessor extends AudioWorkletProcessor{
       }
       let x=inp[i];
       if(!isFinite(x))x=0;
+      if(this.rig.transpose){
+        const ratio=Math.pow(2,this.rig.transpose/12),win=0.11*sr;
+        this.transLine.write(x);
+        this.transPhase+=(1-ratio)/win;this.transPhase-=Math.floor(this.transPhase);
+        const p1=this.transPhase,p2=p1<0.5?p1+0.5:p1-0.5;
+        x=this.transLP.tick(this.transLine.read(96+p1*win)*this.hann[(p1*1024)|0]
+          +this.transLine.read(96+p2*win)*this.hann[(p2*1024)|0])*1.15;
+      }
       const ctrl16=(this.ctrl++&15)===0;
       if(actA[0]){
         const a=amtA[0],thresh=0.0035+a*a*0.085;
@@ -425,8 +479,24 @@ class PedalProcessor extends AudioWorkletProcessor{
         x=x*(1-0.45*m)+(x*0.55+wet*0.6)*m;
       }
       if(actA[7]){
-        const wet=this.eqTreble.tick(this.eqMid.tick(this.eqBass.tick(x)));
+        let wet=this.eqTreble.tick(this.eqMid.tick(this.eqBass.tick(x)));
+        wet=this.eqHP.tick(wet);
+        for(let bi=0;bi<9;bi++)wet=this.eq9B[bi].tick(wet);
+        wet=this.eqLP.tick(wet);
         x=x*(1-mixA[7])+wet*mixA[7];
+      }
+      if(this.rig.amp.on){
+        const a=this.rig.amp,model=AMP_MODELS[a.type]||AMP_MODELS.crunch;
+        let v=this.ampHP.tick(x);
+        v=this.ampBass.tick(this.ampMid.tick(v));
+        const ax=Math.abs(v);
+        this.sagEnv+=this.cSag*(ax-this.sagEnv);
+        const sag=1-model.sag*0.45*Math.min(1,this.sagEnv*3);
+        const k=(0.4+a.gain*3.2)*model.drive*sag;
+        v=Math.tanh(k*v+0.12*k*v*v)/(0.55+0.45*Math.tanh(k));
+        v=this.ampPres.tick(this.ampTreble.tick(v));
+        v=this.ampLP.tick(v);
+        x=v*(0.35+a.master*0.95)/(0.65+model.drive*0.42);
       }
       if(actA[8]){
         const semis=Math.round(amtA[8]*24-12);
@@ -452,6 +522,8 @@ class PedalProcessor extends AudioWorkletProcessor{
         const m=mixA[9];
         x=x*(1-a*0.5*m)+osc*this.synthEnv*(0.16+a*0.5)*m;
       }
+      const postDry=x;
+      const fxChorus=()=>{
       if(actA[10]){
         const a=amtA[10],rate=0.25+a*2.2;
         this.lfoPhase+=rate/sr;this.lfoPhase-=Math.floor(this.lfoPhase);
@@ -464,17 +536,21 @@ class PedalProcessor extends AudioWorkletProcessor{
         const m=mixA[10];
         x=x*(1-0.28*m)+wet*(0.4+a*0.3)*m;
       }
+      };
+      const fxDelay=()=>{
       if(actA[11]){
         const a=amtA[11];
         const echo=this.delayLine.read(this.delayTime*sr);
         const damped=this.delayDamp.lp(echo,this.cDamp);
         const fb=Math.tanh(this.delayHP.tick(damped)*1.4)*0.72;
-        this.delayLine.write(x+fb*(0.16+a*0.6));
+        this.delayLine.write((this.rig.parallel>0?postDry:x)+fb*(0.16+a*0.6));
         x+=echo*(0.15+a*0.48)*mixA[11];
       }
+      };
+      const fxReverb=()=>{
       if(actA[12]){
         const a=amtA[12],fb=0.7+a*0.24;
-        this.verbPre.write(x);
+        this.verbPre.write(this.rig.parallel>0?postDry:x);
         const pre=this.verbPre.read(0.012*sr);
         let wet=0;
         for(let ci=0;ci<8;ci++){
@@ -491,7 +567,11 @@ class PedalProcessor extends AudioWorkletProcessor{
           wet=y-v*0.5;
         }
         const m=mixA[12];
-        x=x*(1-a*0.4*m)+wet*(0.55+a*1.5)*m;
+        x=this.rig.parallel>0?x+wet*(0.55+a*1.5)*m*this.rig.parallel:x*(1-a*0.4*m)+wet*(0.55+a*1.5)*m;
+      }
+      };
+      for(const fxName of this.rig.order){
+        if(fxName==='chorus')fxChorus();else if(fxName==='delay')fxDelay();else fxReverb();
       }
       if(actA[13]){
         let y=x;
@@ -499,13 +579,33 @@ class PedalProcessor extends AudioWorkletProcessor{
         y*=this.cabGain;
         x=x*(1-mixA[13])+y*mixA[13];
       }
+      if(actA[13]){
+        const micWet=this.micLP.tick(this.micPeak.tick(this.micHP.tick(x)));
+        x=x*(1-this.rig.mic.blend*0.7)+micWet*this.rig.mic.blend*0.7;
+      }
+      if(this.rig.ir&&this.rig.ir.mix>0&&this.rig.ir.taps&&this.rig.ir.taps.length){
+        this.irHist[this.irPos]=x;
+        let acc=0;const taps=this.rig.ir.taps;
+        for(let ti=0;ti<taps.length;ti++)acc+=this.irHist[(this.irPos-ti)&511]*taps[ti];
+        this.irPos=(this.irPos+1)&511;
+        x=x*(1-this.rig.ir.mix)+acc*this.rig.ir.mix;
+      }
       const dc=x-this.dcX+0.995*this.dcY;this.dcX=x;this.dcY=dc;
       let y=dc;
       const ay=Math.abs(y);
       if(ay>0.85)y=Math.sign(y)*(0.85+0.15*Math.tanh((ay-0.85)/0.15));
-      out[i]=isFinite(y)?clamp(y,-1,1):0;
+      const yy=isFinite(y)?clamp(y,-1,1):0;
+      out[i]=yy;
+      if(output[1]){
+        this.dblLine.write(yy);
+        this.dblPhase+=0.35/sr;this.dblPhase-=Math.floor(this.dblPhase);
+        const dly=(11+Math.sin(this.dblPhase*2*Math.PI)*2.5)*sr/1000;
+        const wet=this.dblLine.read(dly);
+        const d=this.rig.doubler||0;
+        output[1][i]=clamp(yy*(1-d*0.55)+wet*d*0.85,-1,1);
+        out[i]=clamp(yy*(1-d*0.15)+this.dblLine.read(0.004*sr)*d*0.3,-1,1);
+      }
     }
-    for(let ch=1;ch<output.length;ch++)output[ch].set(out);
     return true;
   }
 }
@@ -555,16 +655,20 @@ registerProcessor('guitar-pedals',PedalProcessor);
     var url = URL.createObjectURL(blob);
     ctx.audioWorklet.addModule(url).then(function () {
       var node = new AudioWorkletNode(ctx, "guitar-pedals", {
-        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1]
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2]
       });
       self._node = node;
-      self._queue.forEach(function (m) { self._send(m[0], m[1], m[2]); });
+      self._queue.forEach(function (m) { if (m[0] === '__rig') self.setRig(m[1]); else self._send(m[0], m[1], m[2]); });
       self._queue = [];
       self.input.connect(node);
       node.connect(self.master);
     }).catch(fallback);
   };
 
+  Pedalboard.prototype.setRig = function (rig) {
+    if (this._node) this._node.port.postMessage({ type: "rig", rig: rig });
+    else this._queue.push(["__rig", rig]);
+  };
   Pedalboard.prototype.setMonitor = function (on) {
     this.monitorGain.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.03);
   };

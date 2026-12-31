@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.16.0
+- Neural DSP feasible-gap pass. Amp heads: 9 style models (American Clean, Tweed, British Chime, British Crunch, Modern High Gain, Orange-style, Boutique Smooth, Plexi Stack, Bass Amp) with gain/bass/mid/treble/presence/master, power-supply sag, amp images (color cards), native C++ + Web worklet parity, 11 new factory presets (21 total).
+- Transpose ±12 semitones (full-wet pitch shift) + stereo Doubler (native stereo output + Web 2-channel worklet).
+- Custom IR loader: user WAV decoded, peak-normalized, first 512 taps FIR convolution with mix control (native + web); mic type (dynamic/ribbon/condenser), distance, center-to-edge position and blend reshape modeled cabs. Darwin's Cat CC BY IRs still not fetched/verified, so loader only — no unverified binaries shipped.
+- Chain: drag/button reorder of chorus/delay/reverb post chain + parallel delay/reverb blend.
+- Scenes (8 per preset, save/recall pedal snapshots), setlists (add/next), Preset Explorer (search, tags, favorites, recent-first), Global Lock (gate/transpose/doubler/output), undo/redo edit history.
+- MIDI/expression: Web MIDI connect + CC learn for wah/master/amp gain/transpose, program change selects preset, notes recall scenes. Android USB MIDI surfaces via Web MIDI where the WebView supports it.
+- 9-band EQ (63 Hz–12 kHz) + high/low-pass extending the 3-band EQ pedal; old presets compatible.
+- Bass mode: bass amp head, bass 8x10 modeled cab (16 cabs), bass factory presets.
+- Tone-match wizard: DI vs target file spectrum -> 9-band EQ match profile. Honestly labeled EQ match, NOT Neural Capture (no ML capture training, no DAW VST/AU plugin, no cloud library — not feasible in this app).
+- Looper layers untouched (phase-reset-on-restart left as-is per direction). Input 1 fallback and native low-latency path preserved.
+
 ## v0.15.2
 - Recording download crash fix: tapping download on a take shut the app down. Root cause was not SD-card permission — audio takes, looper WAV and video takes used blob: download links, and the WebView download listener fed the blob: URL to DownloadManager (http/https only), throwing uncaught. All saves now stream in 256 KB slices through a unified AndroidSaver bridge: MediaStore Music/GuitarTuner (audio + looper), Movies/GuitarTuner (video), Downloads/GuitarTuner (other), no storage permission on Android 10+ (scoped storage); WRITE_EXTERNAL_STORAGE is declared maxSdkVersion 28 and requested at save time only on Android 8-9, with a SAF "Save as" picker fallback everywhere. Audio/video takes auto-save while recording (preview retained only up to a cap, so long takes cannot OOM), looper WAV and take download buttons save through the bridge, Share uses a content:// provider for legacy files, the download listener ignores non-http URLs, and every native/JS save failure is caught and shown as a status message instead of crashing. Includes the v0.15.1 native compile fix.
 

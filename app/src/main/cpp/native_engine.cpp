@@ -42,12 +42,15 @@ aaudio_data_callback_result_t dataCb(AAudioStream*, void*, void* audioData, int3
   }
   for (int32_t i = read; i < numFrames; i++) gInBuf[i] = 0;
   // Process in place into a scratch via engine (in != out channels).
-  static thread_local std::vector<float> mono;
-  if ((int)mono.size() < numFrames) mono.assign(numFrames, 0);
-  gEngine.process(gInBuf.data(), mono.data(), numFrames);
+  static thread_local std::vector<float> mono, right;
+  if ((int)mono.size() < numFrames) { mono.assign(numFrames, 0); right.assign(numFrames, 0); }
+  gEngine.processStereo(gInBuf.data(), mono.data(), right.data(), numFrames);
   int32_t channels = AAudioStream_getChannelCount(gOut);
-  for (int32_t i = 0; i < numFrames; i++)
-    for (int32_t c = 0; c < channels; c++) out[i * channels + c] = mono[i];
+  for (int32_t i = 0; i < numFrames; i++) {
+    out[i * channels] = mono[i];
+    if (channels > 1) out[i * channels + 1] = right[i];
+    for (int32_t c = 2; c < channels; c++) out[i * channels + c] = mono[i];
+  }
   return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
@@ -199,6 +202,40 @@ Java_com_superdrizzle_guitartuner_NativeEngine_nativeSetMaster(
 
 // Estimated round-trip ms: input buffer + output buffer + burst.
 // (Device ADC/DAC + USB transport add a few ms on top; docs/LATENCY.md.)
+JNIEXPORT void JNICALL
+Java_com_superdrizzle_guitartuner_NativeEngine_nativeSetRig(
+    JNIEnv* env, jobject, jboolean ampOn, jint ampType, jfloat gain,
+    jfloat bass, jfloat mid, jfloat treble, jfloat presence, jfloat ampMaster,
+    jfloat transpose, jfloat doubler, jint micType, jfloat micDist,
+    jfloat micPos, jfloat micBlend, jfloat irMix, jfloatArray irTaps,
+    jint o0, jint o1, jint o2, jfloat parallel, jfloatArray eq9,
+    jfloat hp, jfloat lp) {
+  gEngine.ampOn.store(ampOn == JNI_TRUE); gEngine.ampType.store(ampType);
+  gEngine.ampGain.store(gain); gEngine.ampBass.store(bass);
+  gEngine.ampMid.store(mid); gEngine.ampTreble.store(treble);
+  gEngine.ampPresence.store(presence); gEngine.ampMaster.store(ampMaster);
+  gEngine.transpose.store(transpose); gEngine.doubler.store(doubler);
+  gEngine.micType.store(micType); gEngine.micDist.store(micDist);
+  gEngine.micPos.store(micPos); gEngine.micBlend.store(micBlend);
+  gEngine.irMix.store(irMix); gEngine.parallel.store(parallel);
+  gEngine.eqHp.store(hp); gEngine.eqLp.store(lp);
+  gEngine.postOrder[0].store(o0); gEngine.postOrder[1].store(o1);
+  gEngine.postOrder[2].store(o2);
+  if (irTaps) {
+    jsize n = env->GetArrayLength(irTaps);
+    std::vector<float> taps(n);
+    if (n) env->GetFloatArrayRegion(irTaps, 0, n, taps.data());
+    gEngine.setIR(taps);
+  }
+  if (eq9) {
+    jsize n = env->GetArrayLength(eq9);
+    float vals[9] = {0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f,0.5f};
+    if (n) env->GetFloatArrayRegion(eq9, 0, n < 9 ? n : 9, vals);
+    for (int i = 0; i < 9; i++) gEngine.eq9[i].store(vals[i]);
+  }
+  gEngine.markRigDirty();
+}
+
 JNIEXPORT jfloat JNICALL
 Java_com_superdrizzle_guitartuner_NativeEngine_nativeLatencyMs(JNIEnv*, jobject) {
   if (!gRunning.load()) return -1;
