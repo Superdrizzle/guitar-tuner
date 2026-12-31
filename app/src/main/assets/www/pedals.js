@@ -1,4 +1,6 @@
-// Simulated guitar pedalboard for digital input — quality pass v0.9.0,
+// Simulated guitar pedalboard for digital input — lag pass v0.12.0
+// (zero-cost bypass, precomputed coefficients, control-rate updates;
+// see docs/LATENCY.md), quality pass v0.9.0,
 // wah/vibe/EQ + delay-time added v0.10.0 for the preset system.
 //
 // Source repo provided originally: ToobAmp (rerdavies/ToobAmp, MIT) —
@@ -74,27 +76,29 @@ class Oversampler{
     this.inHist=new Float32Array(32);this.inPos=0;
     this.outHist=new Float32Array(N);this.outPos=0;
   }
-  process(x,shape){
+  // kind: 0=overdrive 1=distortion 2=fuzz. Shape inlined (the old code
+  // allocated a closure per sample per drive). Rings are power-of-two
+  // sized, so masks replace modulo in the hot loop. 4x quality unchanged.
+  process(x,kind,k,invTanhK,pre,post,post2){
     this.inHist[this.inPos]=x;
     let result=0;
     for(let phase=0;phase<4;phase++){
       let up=0;
-      for(let k=0;k<16;k++){
-        const idx=((this.inPos-k)%32+32)%32;
-        up+=this.inHist[idx]*this.h[phase+4*k];
-      }
-      const y=shape(up*4);
-      this.outHist[this.outPos]=y;this.outPos=(this.outPos+1)%64;
+      for(let j=0;j<16;j++)up+=this.inHist[(this.inPos-j)&31]*this.h[phase+4*j];
+      let v=pre.tick(up*4),y;
+      if(kind===0)y=Math.tanh(k*(v+0.08*v*v))*invTanhK;
+      else if(kind===1){y=k*v;y=y>1?1-0.16/y:y<-1?-1-0.16/y:y;}
+      else{y=Math.tanh(k*(v+0.25*Math.abs(v)*v));
+        y=(y<0?-1:1)*Math.pow(Math.abs(y),0.55);}
+      this.outHist[this.outPos]=post2.tick(post.tick(y));
+      this.outPos=(this.outPos+1)&63;
       if(phase===3){
         let acc=0;
-        for(let n=0;n<64;n++){
-          const idx=((this.outPos-1-n)%64+64)%64;
-          acc+=this.outHist[idx]*this.h[n];
-        }
+        for(let n=0;n<64;n++)acc+=this.outHist[(this.outPos-1-n)&63]*this.h[n];
         result=acc;
       }
     }
-    this.inPos=(this.inPos+1)%32;
+    this.inPos=(this.inPos+1)&31;
     return result;
   }
 }
@@ -134,7 +138,33 @@ class PedalProcessor extends AudioWorkletProcessor{
     this.keys=Object.keys(this.state);this.smoothC=tauCoeff(0.012,sr);this.amtC=tauCoeff(0.03,sr);
     this.port.onmessage=(e)=>{const m=e.data;
       if(m.type==='set'&&this.state[m.pedal]){this.state[m.pedal][m.key]=m.value;
-        if(m.pedal==='cab')this.cabDirty=true;}};
+        if(m.pedal==='cab')this.cabDirty=true;
+        if(m.pedal==='eq')this.eqDirty=true;}};
+    // Latency pass: every coefficient/table the hot loop needs is
+    // precomputed here. process() must not call exp/log/pow/trig or
+    // allocate per sample (that was the lag: bypass alone burned ~19%
+    // of a desktop core, forcing huge buffers on a tablet).
+    const T=(sec)=>tauCoeff(sec,sr);
+    this.cGateAtk=T(0.001);this.cGateRel=T(0.09);
+    this.cGateUp=T(0.002);this.cGateDown=T(0.05);
+    this.cCompAtk=T(0.004);this.cCompRel=T(0.14);this.cCompGain=T(0.01);
+    this.cWahAtk=T(0.003);this.cWahRel=T(0.12);
+    this.cWahFc16=1-Math.pow(1-T(0.008),16);
+    this.cSynthEnv=T(0.02);
+    this.cBb=1-Math.exp(-2*Math.PI*5200/sr);
+    this.cDamp=1-Math.exp(-2*Math.PI*2800/sr);
+    this.amtCBlock=1-Math.pow(1-this.amtC,128);
+    this.hann=new Float32Array(1024);
+    for(let i=0;i<1024;i++)this.hann[i]=Math.sin(Math.PI*i/1024);
+    this.vibeBases=[180,520,1100,2400];
+    this.wasActive={};this.eqDirty=true;this.eqAmtApplied=-1;
+    // Numeric hot-loop state (string-keyed lookups per sample were
+    // measurably expensive): index order = this.keys order.
+    this.mixA=new Float32Array(14);this.amtA=new Float32Array(14);
+    this.actA=new Uint8Array(14);this.trans=new Int8Array(14);
+    this.mixStep=new Float32Array(14);this.amtStep=new Float32Array(14);
+    for(let i=0;i<14;i++)this.amtA[i]=this.state[this.keys[i]].amount;
+    this.synthAmtApplied=-1;this.compTarget=1;this.wahF=0.09;this.ctrl=0;
     // gate / compressor detectors (sr-scaled)
     this.gateEnv=0;this.gateGain=1;this.gateHold=0;
     this.gateSide=new Biquad();this.gateSide.set('highpass',120,0.7,sr);
@@ -194,8 +224,19 @@ class PedalProcessor extends AudioWorkletProcessor{
     this.cabCount=model.sections.length;this.cabGain=model.gain;
     this.cabAmtApplied=this.amt.cab;this.cabDirty=false;
   }
-  drive(stage,x,shape){
-    return stage.os.process(x,(v)=>stage.post2.tick(stage.post.tick(shape(stage.pre.tick(v)))));
+  // Fresh state when a pedal is switched on after being skipped, so a
+  // frozen delay/reverb tail from minutes ago doesn't burst back in.
+  resetPedal(k){
+    if(k==='delay')this.delayLine.buf.fill(0);
+    else if(k==='chorus'){this.chorusLine.buf.fill(0);this.chorusFb=0;}
+    else if(k==='harmonizer')this.harmLine.buf.fill(0);
+    else if(k==='reverb'){for(let i=0;i<8;i++){this.combs[i].buf.fill(0);this.combs[i].lp=0;}
+      for(let i=0;i<4;i++)this.allpasses[i].buf.fill(0);this.verbPre.buf.fill(0);}
+    else if(k==='vibe')this.vibeFb=0;
+    else if(k==='synth')this.synthEnv=0;
+    else if(k==='gate'){this.gateGain=1;this.gateEnv=0;}
+    else if(k==='compressor'){this.compGain=1;this.compEnv=0;}
+    else if(k==='wah')this.wahEnv=0;
   }
   synthTrack(x){
     // collect at sr/2, autocorrelate every 512 input samples
@@ -226,206 +267,207 @@ class PedalProcessor extends AudioWorkletProcessor{
   process(inputs,outputs){
     const input=inputs[0],output=outputs[0];
     if(!input||!input[0])return true;
-    const sr=this.sr,s=this.state;
-    if(this.cabDirty||Math.abs(this.amt.cab-this.cabAmtApplied)>0.02)this.applyCab();
+    const sr=this.sr,s=this.state,mix=this.mix,amt=this.amt,keys=this.keys;
+    // Zero-cost bypass: a pedal that is off (and finished its 12 ms
+    // crossfade) is skipped entirely. Before this, all 14 pedals ran
+    // every sample even in bypass.
+    const mixA=this.mixA,amtA=this.amtA,actA=this.actA;
+    let nTrans=0;
+    for(let ki=0;ki<14;ki++){
+      const k=keys[ki],st=s[k];
+      actA[ki]=(st.on||mixA[ki]>0.001)?1:0;
+      if(actA[ki]&&!this.wasActive[k])this.resetPedal(k);
+      this.wasActive[k]=!!actA[ki];
+      // Smooth mix/amount as a linear ramp across this block, but only
+      // for pedals actually transitioning (usually none).
+      const mixT=st.on?1:0;
+      const mixEnd=mixA[ki]+(mixT-mixA[ki])*(1-Math.pow(1-this.smoothC,128));
+      const amtEnd=amtA[ki]+(st.amount-amtA[ki])*this.amtCBlock;
+      if(Math.abs(mixEnd-mixA[ki])>0.00001||Math.abs(amtEnd-amtA[ki])>0.00001){
+        this.trans[nTrans++]=ki;
+        this.mixStep[ki]=(mixEnd-mixA[ki])/128;
+        this.amtStep[ki]=(amtEnd-amtA[ki])/128;
+      }
+      mix[k]=mixA[ki];amt[k]=amtA[ki]; // keep objects synced for applyCab/tests
+    }
+    if(this.cabDirty||Math.abs(amtA[13]-this.cabAmtApplied)>0.02)this.applyCab();
+    // Per-block control updates (were per-sample exp/log/trig/alloc):
+    if(actA[7]&&(this.eqDirty||Math.abs(amtA[7]-this.eqAmtApplied)>0.02)){
+      this.eqDirty=false;this.eqAmtApplied=amtA[7];
+      const a=amtA[7],db=v=>((v===undefined?0.5:v)-0.5)*24*a;
+      this.eqBass.set('lowshelf',160,0.8,sr,db(s.eq.bass));
+      this.eqMid.set('peak',750,0.8,sr,db(s.eq.mid));
+      this.eqTreble.set('highshelf',3400,0.8,sr,db(s.eq.treble));
+    }
+    if(actA[9]&&Math.abs(amtA[9]-this.synthAmtApplied)>0.01){
+      this.synthAmtApplied=amtA[9];
+      this.synthLP.set('lowpass',500+amtA[9]*3200,1.1,sr);
+    }
+    if(actA[11]){
+      const tParam=s.delay.time===undefined?0.55:s.delay.time;
+      const targetTime=0.06*Math.pow(23.3,tParam);
+      this.delayTime+=this.amtCBlock*(targetTime-this.delayTime);
+    }
+    const odK=2+amtA[3]*16,odInv=0.9/Math.tanh(odK);
+    const distK=3+amtA[4]*30,fuzzK=8+amtA[5]*60;
     const inp=input[0],out=output[0];
     for(let i=0;i<out.length;i++){
-      for(const k of this.keys){
-        this.mix[k]+=this.smoothC*((s[k].on?1:0)-this.mix[k]);
-        this.amt[k]+=this.amtC*(s[k].amount-this.amt[k]);
+      for(let ti=0;ti<nTrans;ti++){
+        const ki=this.trans[ti];
+        mixA[ki]+=this.mixStep[ki];amtA[ki]+=this.amtStep[ki];
       }
       let x=inp[i];
       if(!isFinite(x))x=0;
-      // --- noise gate: hysteresis + hold, sidechain highpass
-      {
-        const a=this.amt.gate,thresh=0.0035+a*a*0.085;
+      const ctrl16=(this.ctrl++&15)===0;
+      if(actA[0]){
+        const a=amtA[0],thresh=0.0035+a*a*0.085;
         const side=Math.abs(this.gateSide.tick(x));
-        const c=side>this.gateEnv?tauCoeff(0.001,sr):tauCoeff(0.09,sr);
-        this.gateEnv+=c*(side-this.gateEnv);
+        this.gateEnv+=(side>this.gateEnv?this.cGateAtk:this.cGateRel)*(side-this.gateEnv);
         if(this.gateEnv>thresh)this.gateHold=sr*0.06;
         else if(this.gateHold>0)this.gateHold--;
-        const open=this.gateEnv>thresh*0.6||this.gateHold>0;
-        const target=open?1:0.04;
-        const gc=target>this.gateGain?tauCoeff(0.002,sr):tauCoeff(0.05,sr);
-        this.gateGain+=gc*(target-this.gateGain);
-        x*=1-this.mix.gate*(1-this.gateGain);
+        const target=(this.gateEnv>thresh*0.6||this.gateHold>0)?1:0.04;
+        this.gateGain+=(target>this.gateGain?this.cGateUp:this.cGateDown)*(target-this.gateGain);
+        x*=1-mixA[0]*(1-this.gateGain);
       }
-      // --- compressor: soft-knee, sr-scaled attack/release, makeup
-      {
-        const a=this.amt.compressor;
-        const c=x*x>this.compEnv?tauCoeff(0.004,sr):tauCoeff(0.14,sr);
-        this.compEnv+=c*(x*x-this.compEnv);
-        const rmsDb=10*Math.log10(this.compEnv+1e-12);
-        const thresh=-10-a*26,ratio=1.6+a*9,knee=8;let gr=0;
-        if(rmsDb>thresh-knee/2){
-          const over=rmsDb-thresh;
-          const soft=over<knee/2?(over+knee/2)*(over+knee/2)/(2*knee):over;
-          gr=soft*(1-1/ratio);
+      if(actA[1]){
+        const a=amtA[1],xx=x*x;
+        this.compEnv+=(xx>this.compEnv?this.cCompAtk:this.cCompRel)*(xx-this.compEnv);
+        if(ctrl16){
+          const rmsDb=10*Math.log10(this.compEnv+1e-12);
+          const thresh=-10-a*26,ratio=1.6+a*9,knee=8;let gr=0;
+          if(rmsDb>thresh-knee/2){
+            const over=rmsDb-thresh;
+            const soft=over<knee/2?(over+knee/2)*(over+knee/2)/(2*knee):over;
+            gr=soft*(1-1/ratio);
+          }
+          this.compTarget=Math.pow(10,-gr/20)*(1+a*4.6);
         }
-        const target=Math.pow(10,-gr/20)*(1+a*4.6);
-        this.compGain+=tauCoeff(0.01,sr)*(target-this.compGain);
-        x*=1-this.mix.compressor*(1-this.compGain);
+        this.compGain+=this.cCompGain*(this.compTarget-this.compGain);
+        x*=1-mixA[1]*(1-this.compGain);
       }
-      // --- wah: resonant SVF, envelope sweeps up from park position.
-      // amount = sweep sensitivity (near 0 = parked static filter),
-      // park = treadle position the sweep starts from.
-      {
-        const a=this.amt.wah,park=s.wah.park===undefined?0.5:s.wah.park;
+      if(actA[2]){
+        const a=amtA[2],park=s.wah.park===undefined?0.5:s.wah.park;
         const ax=Math.abs(x);
-        const ec=ax>this.wahEnv?tauCoeff(0.003,sr):tauCoeff(0.12,sr);
-        this.wahEnv+=ec*(ax-this.wahEnv);
-        const parkFc=320*Math.pow(2,park*2.2);
-        const sweep=a*1.6*Math.min(1,this.wahEnv*4);
-        const targetFc=clamp(parkFc*Math.pow(2,sweep),250,3200);
-        this.wahLogFc+=tauCoeff(0.008,sr)*(Math.log(targetFc)-this.wahLogFc);
-        const fc=Math.exp(this.wahLogFc);
-        const f=2*Math.sin(Math.PI*fc/sr),damp=0.28;
+        this.wahEnv+=(ax>this.wahEnv?this.cWahAtk:this.cWahRel)*(ax-this.wahEnv);
+        if(ctrl16){
+          const parkFc=320*Math.pow(2,park*2.2);
+          const sweep=a*1.6*Math.min(1,this.wahEnv*4);
+          const targetFc=clamp(parkFc*Math.pow(2,sweep),250,3200);
+          this.wahLogFc+=this.cWahFc16*(Math.log(targetFc)-this.wahLogFc);
+          this.wahF=2*Math.sin(Math.PI*Math.exp(this.wahLogFc)/sr);
+        }
+        const f=this.wahF;
         this.wahLow+=f*this.wahBand;
-        const high=x-this.wahLow-damp*this.wahBand;
+        const high=x-this.wahLow-0.28*this.wahBand;
         this.wahBand+=f*high;
         const wet=x*0.35+this.wahBand*1.6+this.wahLow*0.4;
-        x=x*(1-this.mix.wah)+wet*this.mix.wah;
+        x=x*(1-mixA[2])+wet*mixA[2];
       }
-      // --- overdrive: asymmetric soft clip, oversampled, level-matched
-      if(this.mix.overdrive>0.001){
-        const a=this.amt.overdrive,k=2+a*16;
-        const wet=this.drive(this.od,x,(v)=>{
-          const y=Math.tanh(k*(v+0.08*v*v));return y/Math.tanh(k)*0.9;});
-        x=x*(1-this.mix.overdrive)+wet*this.mix.overdrive*(0.46-a*0.14);
+      if(actA[3]){
+        const wet=this.od.os.process(x,0,odK,odInv,this.od.pre,this.od.post,this.od.post2);
+        x=x*(1-mixA[3])+wet*mixA[3]*(0.46-amtA[3]*0.14);
       }
-      // --- distortion: hard clip, soft shoulder, oversampled
-      if(this.mix.distortion>0.001){
-        const a=this.amt.distortion,g=3+a*30;
-        const wet=this.drive(this.dist,x,(v)=>{
-          const y=g*v;return y>1?1-0.16/(y):y<-1?-1-0.16/(y):y;});
-        x=x*(1-this.mix.distortion)+wet*this.mix.distortion*(0.44-a*0.13);
+      if(actA[4]){
+        const wet=this.dist.os.process(x,1,distK,0,this.dist.pre,this.dist.post,this.dist.post2);
+        x=x*(1-mixA[4])+wet*mixA[4]*(0.44-amtA[4]*0.13);
       }
-      // --- fuzz: saturated, oversampled, octave-ish asymmetry
-      if(this.mix.fuzz>0.001){
-        const a=this.amt.fuzz,g=8+a*60;
-        const wet=this.drive(this.fuzzD,x,(v)=>{
-          const y=Math.tanh(g*(v+0.25*Math.abs(v)*v));
-          return Math.sign(y)*Math.pow(Math.abs(y),0.55);});
-        x=x*(1-this.mix.fuzz)+wet*this.mix.fuzz*(0.42-a*0.12);
+      if(actA[5]){
+        const wet=this.fuzzD.os.process(x,2,fuzzK,0,this.fuzzD.pre,this.fuzzD.post,this.fuzzD.post2);
+        x=x*(1-mixA[5])+wet*mixA[5]*(0.42-amtA[5]*0.12);
       }
-      // --- vibe: Uni-Vibe-style 4-stage allpass phaser. Asymmetric
-      // (throb) LFO, staggered stage frequencies, feedback, chorus mix.
-      {
-        const a=this.amt.vibe,rate=0.25+a*a*3.2;
+      if(actA[6]){
+        const a=amtA[6],rate=0.25+a*a*3.2;
         this.vibePhase+=rate/sr;this.vibePhase-=Math.floor(this.vibePhase);
         if((this.vibeTick++&31)===0){
           const ph=this.vibePhase*2*Math.PI;
           const throb=Math.sign(Math.sin(ph))*Math.pow(Math.abs(Math.sin(ph)),0.7);
           const depth=0.25+a*0.85;
-          const bases=[180,520,1100,2400];
           for(let n=0;n<4;n++){
-            const fc=bases[n]*Math.pow(2,depth*throb*(0.7+n*0.15));
+            const fc=this.vibeBases[n]*Math.pow(2,depth*throb*(0.7+n*0.15));
             this.vibeStages[n].set('allpass',clamp(fc,60,sr*0.45),0.9,sr);
           }
         }
         let wet=x+this.vibeFb*0.3;
         for(let n=0;n<4;n++)wet=this.vibeStages[n].tick(wet);
         this.vibeFb=wet;
-        const m=this.mix.vibe;
+        const m=mixA[6];
         x=x*(1-0.45*m)+(x*0.55+wet*0.6)*m;
       }
-      // --- EQ: lowshelf / mid peak / highshelf, amount scales curve
-      {
-        const key=[this.amt.eq,s.eq.bass,s.eq.mid,s.eq.treble]
-          .map(v=>Math.round((v===undefined?0.5:v)*50)).join(',');
-        if(key!==this.eqApplied){
-          this.eqApplied=key;
-          const a=this.amt.eq;
-          const db=v=>((v===undefined?0.5:v)-0.5)*24*a;
-          this.eqBass.set('lowshelf',160,0.8,sr,db(s.eq.bass));
-          this.eqMid.set('peak',750,0.8,sr,db(s.eq.mid));
-          this.eqTreble.set('highshelf',3400,0.8,sr,db(s.eq.treble));
-        }
+      if(actA[7]){
         const wet=this.eqTreble.tick(this.eqMid.tick(this.eqBass.tick(x)));
-        x=x*(1-this.mix.eq)+wet*this.mix.eq;
+        x=x*(1-mixA[7])+wet*mixA[7];
       }
-      // --- harmonizer: dual Hann-crossfaded pitch-shift lines
-      {
-        const semis=Math.round(this.amt.harmonizer*24-12);
+      if(actA[8]){
+        const semis=Math.round(amtA[8]*24-12);
         const ratio=Math.pow(2,semis/12),win=0.11*sr;
         this.harmLine.write(x);
         this.harmPhase+=(1-ratio)/win;
         this.harmPhase-=Math.floor(this.harmPhase);
-        const p1=this.harmPhase,p2=(this.harmPhase+0.5)%1;
+        const p1=this.harmPhase,p2=p1<0.5?p1+0.5:p1-0.5;
         const wet=this.harmLP.tick(
-          this.harmLine.read(96+p1*win)*Math.sin(Math.PI*p1)+
-          this.harmLine.read(96+p2*win)*Math.sin(Math.PI*p2));
-        const m=this.mix.harmonizer;
+          this.harmLine.read(96+p1*win)*this.hann[(p1*1024)|0]+
+          this.harmLine.read(96+p2*win)*this.hann[(p2*1024)|0]);
+        const m=mixA[8];
         x=x*(1-0.25*m)+wet*0.62*m;
       }
-      // --- synth: autocorrelation-tracked saw+sub, resonant LP
-      {
-        const a=this.amt.synth;
-        if(this.mix.synth>0.01)this.synthTrack(x);
-        const envC=tauCoeff(0.02,sr);
-        this.synthEnv+=envC*(Math.min(1,Math.abs(x)*7)-this.synthEnv);
+      if(actA[9]){
+        const a=amtA[9];
+        if(mixA[9]>0.01)this.synthTrack(x);
+        this.synthEnv+=this.cSynthEnv*(Math.min(1,Math.abs(x)*7)-this.synthEnv);
         this.synthPhase+=this.synthFreq/sr;this.synthPhase-=Math.floor(this.synthPhase);
         const saw=this.synthPhase*2-1;
         const sub=Math.sin(Math.PI*this.synthPhase);
-        this.synthLP.set('lowpass',500+a*3200,1.1,sr);
         const osc=this.synthLP.tick(saw*0.62+sub*0.55);
-        const m=this.mix.synth;
+        const m=mixA[9];
         x=x*(1-a*0.5*m)+osc*this.synthEnv*(0.16+a*0.5)*m;
       }
-      // --- CE-2 chorus: triangle LFO, BBD smoothing, gentle feedback
-      {
-        const a=this.amt.chorus,rate=0.25+a*2.2;
+      if(actA[10]){
+        const a=amtA[10],rate=0.25+a*2.2;
         this.lfoPhase+=rate/sr;this.lfoPhase-=Math.floor(this.lfoPhase);
         const tri=this.lfoPhase<0.5?this.lfoPhase*4-1:3-this.lfoPhase*4;
         const delaySamples=(7.5+tri*(1.2+a*3.4))*sr/1000;
         this.chorusLine.write(x+this.chorusFb*0.14);
         let wet=this.chorusLine.read(delaySamples);
-        wet=this.bbSmooth.lp(wet,1-Math.exp(-2*Math.PI*5200/sr));
+        wet=this.bbSmooth.lp(wet,this.cBb);
         wet=this.chorusLP.tick(wet);this.chorusFb=wet;
-        const m=this.mix.chorus;
+        const m=mixA[10];
         x=x*(1-0.28*m)+wet*(0.4+a*0.3)*m;
       }
-      // --- delay: damped, saturated, highpassed feedback
-      {
-        const a=this.amt.delay;
-        const tParam=s.delay.time===undefined?0.55:s.delay.time;
-        const targetTime=0.06*Math.pow(23.3,tParam); // 60ms..1.4s, .55=340ms
-        this.delayTime+=this.amtC*(targetTime-this.delayTime);
+      if(actA[11]){
+        const a=amtA[11];
         const echo=this.delayLine.read(this.delayTime*sr);
-        const damped=this.delayDamp.lp(echo,1-Math.exp(-2*Math.PI*2800/sr));
+        const damped=this.delayDamp.lp(echo,this.cDamp);
         const fb=Math.tanh(this.delayHP.tick(damped)*1.4)*0.72;
         this.delayLine.write(x+fb*(0.16+a*0.6));
-        x+=echo*(0.15+a*0.48)*this.mix.delay;
+        x+=echo*(0.15+a*0.48)*mixA[11];
       }
-      // --- Freeverb-style reverb
-      {
-        const a=this.amt.reverb,fb=0.7+a*0.24,damp=0.32;
+      if(actA[12]){
+        const a=amtA[12],fb=0.7+a*0.24;
         this.verbPre.write(x);
         const pre=this.verbPre.read(0.012*sr);
         let wet=0;
-        for(const c of this.combs){
-          const y=c.buf[c.pos];
-          c.lp+=(1-damp)*(y-c.lp);
+        for(let ci=0;ci<8;ci++){
+          const c=this.combs[ci],y=c.buf[c.pos];
+          c.lp+=0.68*(y-c.lp);
           c.buf[c.pos]=pre*0.24+c.lp*fb;
-          c.pos=(c.pos+1)%c.buf.length;wet+=y;
+          c.pos=c.pos+1===c.buf.length?0:c.pos+1;wet+=y;
         }
-        wet/=this.combs.length;
-        for(const ap of this.allpasses){
-          const y=ap.buf[ap.pos];
-          const v=wet+y*0.5;ap.buf[ap.pos]=v;ap.pos=(ap.pos+1)%ap.buf.length;
+        wet*=0.125;
+        for(let ai=0;ai<4;ai++){
+          const ap=this.allpasses[ai],y=ap.buf[ap.pos];
+          const v=wet+y*0.5;ap.buf[ap.pos]=v;
+          ap.pos=ap.pos+1===ap.buf.length?0:ap.pos+1;
           wet=y-v*0.5;
         }
-        const m=this.mix.reverb;
+        const m=mixA[12];
         x=x*(1-a*0.4*m)+wet*(0.55+a*1.5)*m;
       }
-      // --- modeled cabinet: full-wet cascade when on
-      {
+      if(actA[13]){
         let y=x;
         for(let n=0;n<this.cabCount;n++)y=this.cabSections[n].tick(y);
         y*=this.cabGain;
-        x=x*(1-this.mix.cab)+y*this.mix.cab;
+        x=x*(1-mixA[13])+y*mixA[13];
       }
-      // DC block + soft-knee limiter (transparent below 0.85)
       const dc=x-this.dcX+0.995*this.dcY;this.dcX=x;this.dcY=dc;
       let y=dc;
       const ay=Math.abs(y);

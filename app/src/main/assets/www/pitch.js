@@ -27,7 +27,12 @@
 
     var minPeriod = Math.floor(sampleRate / 1200);
     var maxPeriod = Math.min(Math.ceil(sampleRate / 50), size - 1);
-    var diff = new Float32Array(maxPeriod + 1);
+    // Reused scratch (was 2 allocations per call at 60 fps).
+    if (!detectPitch._diff || detectPitch._diff.length < maxPeriod + 1) {
+      detectPitch._diff = new Float32Array(maxPeriod + 1);
+      detectPitch._cmnd = new Float32Array(maxPeriod + 1);
+    }
+    var diff = detectPitch._diff;
     for (var tau = minPeriod; tau <= maxPeriod; tau++) {
       var sum = 0;
       for (i = 0; i + tau < size; i++) {
@@ -37,7 +42,7 @@
       diff[tau] = sum;
     }
     // Cumulative mean normalized difference.
-    var cmnd = new Float32Array(maxPeriod + 1);
+    var cmnd = detectPitch._cmnd;
     cmnd[minPeriod] = 1;
     var running = 0;
     for (tau = minPeriod + 1; tau <= maxPeriod; tau++) {

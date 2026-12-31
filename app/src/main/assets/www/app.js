@@ -41,7 +41,10 @@
   }
 
   function ensureCtx() {
-    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // latencyHint interactive = smallest stable hardware buffer.
+    // (Default hint can add 100+ ms on Android WebView.)
+    if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(
+      { latencyHint: "interactive" });
     if (ctx.state === "suspended") ctx.resume();
     return ctx;
   }
@@ -75,7 +78,8 @@
     stopStream();
     var deviceId = $("inputSelect").value;
     var audio = {
-      echoCancellation: false, noiseSuppression: false, autoGainControl: false
+      echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+      channelCount: 1, latency: { ideal: 0 }
     };
     if (deviceId) audio.deviceId = { exact: deviceId };
     try {
@@ -88,11 +92,15 @@
     if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
     source.connect(board.input);
     analyser = ctx.createAnalyser();
-    analyser.fftSize = 4096;
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0;
     source.connect(analyser);
     $("recordBtn").disabled = false;
     var track = stream.getAudioTracks()[0];
-    setStatus("Listening: " + (track && track.label ? track.label : "microphone"));
+    var latMs = Math.round(((ctx.outputLatency || ctx.baseLatency || 0)) * 1000);
+    setStatus("Listening: " + (track && track.label ? track.label : "microphone") +
+      (latMs ? " · output latency ~" + latMs + " ms" : "") +
+      " · wired headphones = least lag (Bluetooth adds 100-300 ms)");
     refreshInputs();
     cancelAnimationFrame(raf);
     loop();
@@ -104,10 +112,16 @@
     stream = null;
   }
 
-  var buf = new Float32Array(4096);
-  function loop() {
+  var buf = new Float32Array(2048), lastPitchAt = 0;
+  function loop(now) {
     raf = requestAnimationFrame(loop);
     if (!analyser || tunerPaused || !tunerEnabled) return;
+    // Pitch at 20 Hz, not 60: detection was ~5 ms/call on the main
+    // thread (~30% at 60 fps) and starved the audio/UI. Also skip
+    // entirely when the tuner drawer is closed on tablet.
+    if (now - lastPitchAt < 50) return;
+    if (window.innerWidth >= 700 && !$("tunerCard").classList.contains("rail-show")) return;
+    lastPitchAt = now;
     analyser.getFloatTimeDomainData(buf);
     var result = Pitch.detectPitch(buf, ctx.sampleRate);
     if (!result || result.clarity < 0.6) return;
@@ -116,22 +130,28 @@
     render(smoothed);
   }
 
+  var elNote = $("noteName"), elFreq = $("freq"), elCents = $("cents"),
+      elNeedle = $("needle"), elTune = $("inTune"), elStrings = $("strings"),
+      lastRenderKey = "";
   function render(freq) {
     var note = Pitch.freqToNote(freq);
     var good = Math.abs(note.cents) <= 5;
-    $("noteName").textContent = note.name;
-    $("noteName").className = "note" + (good ? " good" : "");
-    $("freq").textContent = freq.toFixed(1) + " Hz";
-    $("cents").textContent = (note.cents > 0 ? "+" : "") + note.cents + " cents";
-    var pct = 50 + Math.max(-50, Math.min(50, note.cents)) ;
-    var needle = $("needle");
-    needle.style.left = "calc(" + pct + "% - 3px)";
-    needle.className = good ? "good" : "";
-    var tune = $("inTune");
-    tune.textContent = good ? "✓ In tune" : (note.cents < 0 ? "Tune up ↑" : "Tune down ↓");
-    tune.className = "inTune" + (good ? " good" : "");
     var near = Pitch.nearestString(freq, currentStrings);
-    Array.prototype.forEach.call($("strings").children, function (b) {
+    // Skip DOM writes when nothing visible changed; needle moves via
+    // transform (compositor) instead of left:calc (layout every frame).
+    var key = note.name + "|" + note.cents + "|" + freq.toFixed(1) + "|" + near.index;
+    if (key === lastRenderKey) return;
+    lastRenderKey = key;
+    elNote.textContent = note.name;
+    elNote.className = "note" + (good ? " good" : "");
+    elFreq.textContent = freq.toFixed(1) + " Hz";
+    elCents.textContent = (note.cents > 0 ? "+" : "") + note.cents + " cents";
+    var pct = Math.max(-50, Math.min(50, note.cents));
+    elNeedle.style.transform = "translateX(calc(" + pct + "cqw))";
+    elNeedle.className = good ? "good" : "";
+    elTune.textContent = good ? "✓ In tune" : (note.cents < 0 ? "Tune up ↑" : "Tune down ↓");
+    elTune.className = "inTune" + (good ? " good" : "");
+    Array.prototype.forEach.call(elStrings.children, function (b) {
       b.className = +b.dataset.index === near.index ? (good && near.cents <= 5 ? "good" : "near") : "";
     });
   }
@@ -283,7 +303,7 @@
     $("cents").textContent = "";
     $("inTune").textContent = "Tap Tuner on to resume";
     $("inTune").className = "inTune";
-    $("needle").style.left = "calc(50% - 4px)";
+    $("needle").style.transform = "";
     $("needle").className = "";
     Array.prototype.forEach.call($("strings").children, function (b) { b.className = ""; });
   }
@@ -322,7 +342,7 @@
     $("cents").textContent = "tuner off";
     $("inTune").textContent = "Tuner paused while recording";
     $("inTune").className = "inTune";
-    $("needle").style.left = "calc(50% - 4px)";
+    $("needle").style.transform = "";
     $("needle").className = "";
     Array.prototype.forEach.call($("strings").children, function (b) { b.className = ""; });
     recStart = Date.now();
@@ -360,7 +380,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.11.0';
+  var APP_VERSION='0.12.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -427,7 +447,7 @@
     var s=Math.floor((Date.now()-metro.started)/1000);
     $("practiceTime").textContent="Practice "+Math.floor(s/60)+":"+("0"+s%60).slice(-2);}
   $("metroToggle").addEventListener("click",async function(){
-    if(!ctx)ctx=new (window.AudioContext||window.webkitAudioContext)();await ctx.resume();
+    ensureCtx();await ctx.resume();
     metro.on=!metro.on;
     this.textContent=metro.on?"■ Stop":"▶ Start";
     if(metro.on){metro.beat=0;metro.next=ctx.currentTime+0.06;

@@ -1,5 +1,10 @@
 # Changelog
 
+## v0.12.0
+- Lag elimination pass (see docs/LATENCY.md): off pedals are now truly zero-cost (all 14 ran every sample before, even in bypass), coefficients precomputed, no per-sample exp/log/allocations in the audio thread, numeric state arrays. Measured DSP CPU: bypass 19.2% -> 0.3% of a core, typical preset 46.5% -> 8.7%, Jimi preset 52.7% -> 9.0%. Pedal sound unchanged (4x oversampling kept, alias/level tests pass).
+- AudioContext uses latencyHint interactive (smallest stable buffer); getUserMedia mono + zero-latency request, processing off; status line shows measured output latency. Wired headphones recommended — Bluetooth adds 100-300 ms.
+- Tuner pitch detection 20 Hz (was 60), 2048 buffer, skipped while tuner drawer closed on tablet; change-only DOM writes, transform needle/looper bar. Android keep-screen-on + hardware layer.
+
 ## v0.11.0
 - Tablet layout fixed: full-width on tablets (700px+, landscape and portrait) instead of the narrow 560px phone column — pedal grid fills the screen, panels open as drawers beside the left rail.
 - Left rail icons fixed and labelled (Pedals home, Tuner, Metro, Input, Record, Looper, Cabs): every icon opens/closes its panel, active state + aria-pressed stay in sync, Escape returns to Pedals, swipe-to-cabs only from the screen edge so sliders no longer trigger it.

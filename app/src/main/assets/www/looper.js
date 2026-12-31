@@ -417,17 +417,19 @@ registerProcessor('loop-capture',LoopCapture);`;
       $("backingSpeedLabel").textContent = (+this.value / 100).toFixed(2) + "×";
       if (L.backing.source) L.backing.source.playbackRate.value = +this.value / 100;
     });
-    // progress bar
-    (function progress() {
+    // Progress bar at 10 Hz via transform, only while a loop is
+    // active (was a 60 fps rAF + layout write forever, even idle).
+    var bar = $("loopProgressFill"), lastBarAt = 0;
+    (function progress(now) {
       requestAnimationFrame(progress);
-      var bar = $("loopProgressFill");
-      if (!bar) return;
+      if (!bar || now - lastBarAt < 100) return;
+      lastBarAt = now;
       var pct = 0;
       if (L.state === "recording" && L.loopLen) pct = L.writePos / L.loopLen * 100;
       else if (L.loopLen) pct = loopPosition() / L.loopLen * 100;
-      bar.style.width = pct.toFixed(1) + "%";
+      bar.style.transform = "scaleX(" + (pct / 100).toFixed(3) + ")";
       bar.className = (L.state === "recording" || L.state === "overdub") ? "rec" : "";
-    })();
+    })(0);
     render();
   }
 

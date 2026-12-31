@@ -61,11 +61,12 @@ button:disabled{opacity:.42;box-shadow:none}
   background:rgba(8,8,14,.46);border:1px solid var(--stroke-soft);
   box-shadow:inset 0 2px 8px rgba(0,0,0,.45);
 }
+.meter{container-type:inline-size}
 .meter .center{position:absolute;left:50%;top:0;bottom:0;width:2px;background:var(--cyan);box-shadow:0 0 12px var(--cyan)}
 #needle{
   position:absolute;top:2px;bottom:2px;width:8px;border-radius:999px;left:calc(50% - 4px);
   background:linear-gradient(180deg,#ffffff,#b9bcc4);
-  box-shadow:0 0 16px rgba(255,255,255,.65);transition:left .08s linear;
+  box-shadow:0 0 16px rgba(255,255,255,.65);will-change:transform;
 }
 #needle.good{background:linear-gradient(180deg,#a7f5c8,var(--green));box-shadow:0 0 18px rgba(94,234,160,.85)}
 .meterLabels{display:flex;justify-content:space-between;color:var(--muted);font-size:13px;margin-top:7px;font-variant-numeric:tabular-nums}
@@ -168,7 +169,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
 /* Looper (black pick / cyan waveform branding on grey glass) */
 .loopProgress{height:10px;border-radius:999px;overflow:hidden;background:rgba(8,8,14,.46);
   border:1px solid var(--stroke-soft);margin-bottom:12px}
-#loopProgressFill{height:100%;width:0;background:linear-gradient(90deg,#00bedd,#7ee7f7);
+#loopProgressFill{height:100%;width:100%;transform:scaleX(0);transform-origin:left;will-change:transform;background:linear-gradient(90deg,#00bedd,#7ee7f7);
   box-shadow:0 0 12px rgba(0,190,221,.7)}
 #loopProgressFill.rec{background:linear-gradient(90deg,#ff5a5a,#ffb0b0);box-shadow:0 0 12px rgba(255,90,90,.7)}
 #loopBtn.loopRec{background:linear-gradient(135deg,#ff6b6b,#c92a2a);color:#fff;border-color:rgba(255,255,255,.35)}
