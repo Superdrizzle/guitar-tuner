@@ -103,7 +103,9 @@
   <p class="hint">Simulated pedals for digital input. Use headphones — monitor through speakers will feed back, especially on microphone.</p>
   <div class="row">
     <button id="monitorBtn" class="primary" type="button">🔇 Monitor off</button>
+    <button id="phoneCabsBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="cabPage">🔊 Cabs</button>
   </div>
+  <p class="hint" id="currentCabLabel" aria-live="polite">Cabinet: Marshall 4×12 Greenback — tap Cabs to change.</p>
   <h3 class="presetTitle">🎚 Presets</h3>
   <p class="hint">Tap a preset to load the whole board (pedals, cabinet, master). Factory presets are read-only — tweak one and Save to keep your own copy (★ = yours).</p>
   <div id="presetChips" class="presetChips"></div>
@@ -137,8 +139,11 @@
   <input id="masterVol" type="range" min="0" max="100" value="80">
 </section>
 
-<section class="card" id="cabPage">
-  <h2>🔊 Cabinets</h2>
+<section class="card" id="cabPage" aria-label="Cabinet selection">
+  <div class="row cabHead">
+    <h2>🔊 Cabinets</h2>
+    <button id="cabsBackBtn" type="button">← Back to pedals</button>
+  </div>
   <p class="hint">15 modeled cabinets (not captured IRs, style models — no logos). Tap to load (turns Cab Sim on); Cab Sim slider = darkness to brightness.</p>
   <div class="cabGrid">
     <div class="cabCard" data-cab="twin" role="button" tabindex="0" aria-pressed="false"><img class="cabImg" src="cabs/twin.jpg" alt="2x12 open-back combo cabinet with silver grille" loading="lazy" decoding="async">

@@ -380,7 +380,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.13.0';
+  var APP_VERSION='0.13.1';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -515,19 +515,39 @@
   function closeRailDrawer(){
     document.querySelectorAll(".rail-show").forEach(function(c){c.classList.remove("rail-show");});
     document.body.classList.remove("rail-open");}
+  function syncCabUI(){
+    var name="Cabinet";
+    document.querySelectorAll(".cabCard").forEach(function(c){
+      var on=c.getAttribute("data-cab")===cabType;
+      c.classList.toggle("selected",on);
+      c.setAttribute("aria-pressed",on?"true":"false");
+      if(on)name=c.querySelector("h3").textContent;});
+    var lbl=$("currentCabLabel");
+    if(lbl)lbl.textContent="Cabinet: "+name+" — tap Cabs to change.";
+    var btn=$("phoneCabsBtn");
+    if(btn){btn.textContent="🔊 Cabs";
+      btn.setAttribute("aria-label","Select cabinet, current "+name);
+      btn.setAttribute("aria-expanded",
+        document.body.classList.contains("cabs")?"true":"false");}}
+  function setCabsOpen(open){
+    closeRailDrawer();
+    document.body.classList.toggle("cabs",open);
+    setRailActive(open?"cabs":"pedals");
+    syncCabUI();
+    if(open){window.scrollTo(0,0);
+      var sel=document.querySelector(".cabCard.selected");
+      if(sel)sel.focus({preventScroll:true});}
+    else{var b=$("phoneCabsBtn");
+      if(b&&window.innerWidth<700)b.focus({preventScroll:true});}}
   function railGo(target){
     if(target==="pedals"){closeRailDrawer();document.body.classList.remove("cabs");
-      setRailActive("pedals");return;}
-    if(target==="cabs"){
-      var opening=!document.body.classList.contains("cabs");
-      closeRailDrawer();
-      document.body.classList.toggle("cabs",opening);
-      setRailActive(opening?"cabs":"pedals");return;}
+      setRailActive("pedals");syncCabUI();return;}
+    if(target==="cabs"){setCabsOpen(!document.body.classList.contains("cabs"));return;}
     var card=$(target);
     if(!card){setRailActive("pedals");return;}
     var was=card.classList.contains("rail-show");
     closeRailDrawer();
-    document.body.classList.remove("cabs");
+    document.body.classList.remove("cabs");syncCabUI();
     if(was){setRailActive("pedals");return;}
     card.classList.add("rail-show");
     document.body.classList.add("rail-open");
@@ -535,6 +555,11 @@
   document.querySelectorAll("#rail button").forEach(function(btn){
     btn.addEventListener("click",function(){railGo(btn.getAttribute("data-rail"));});});
   setRailActive("pedals");
+  var phoneCabsBtn=$("phoneCabsBtn");
+  if(phoneCabsBtn)phoneCabsBtn.addEventListener("click",function(){setCabsOpen(true);});
+  var cabsBackBtn=$("cabsBackBtn");
+  if(cabsBackBtn)cabsBackBtn.addEventListener("click",function(){setCabsOpen(false);});
+  syncCabUI();
   document.addEventListener("keydown",function(e){
     if(e.key==="Escape")railGo("pedals");});
   /* Edge swipe only (starts at screen edge) so pedal sliders never trigger it */
@@ -608,9 +633,7 @@
     });
     cabType = p.pedals.cab.type;
     $("masterVol").value = Math.round(p.master * 100);
-    document.querySelectorAll(".cabCard").forEach(function (c) {
-      c.classList.toggle("selected", c.getAttribute("data-cab") === cabType);
-    });
+    syncCabUI();
     if (board) { pushAllPedals(); board.setMaster(p.master); }
     currentPreset = { id: p.id, name: p.name, factory: p.factory };
     selectedPresetIcon = p.icon; renderPresetIconPicker();
@@ -807,11 +830,9 @@
     card.addEventListener("click",function(){
       if(!ctx)ensureCtx();
       if(!board){board=new Pedalboard(ctx);buildPedalUI();}
-      document.querySelectorAll(".cabCard").forEach(function(c){
-        c.classList.toggle("selected",c===card);
-        c.setAttribute("aria-pressed",c===card?"true":"false");});
       pedalState.cab.on=true;
       cabType=card.getAttribute("data-cab");
+      syncCabUI();
       board.pedals.cab.setType(cabType);
       markPresetEdited();
       board.pedals.cab.setOn(true);

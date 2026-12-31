@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.13.1
+- Phone cabinet selection: obvious 🔊 Cabs button in the Pedals card (current cabinet named underneath) opens the 15-cab image selector; tap a cab to load it, ← Back to pedals returns. Preset loads and cab taps keep the button label, card highlight and aria-pressed in sync. Tablet left-rail Cabs unchanged.
+
 ## v0.13.0
 - 10 more high-quality modeled cabinets (15 total), popular/recommended styles: Orange-style 4x12 (V30-style), tweed 4x10, British full stack 8x12, Recto-style oversized 4x12, 5150-style 4x12, vintage-modern (Greenback/V30-mix) 4x12, Hiwatt-style 4x12, Deluxe-style 1x12, oversized 2x12, metal full stack 8x12. Each a distinct multi-resonator model with measured response and a photo-style cab image (no logos); style models, not captured IRs. Selector grid handles 15 on tablet + phone; presets backward compatible; unselected cabs cost zero CPU (lag fix kept).
 

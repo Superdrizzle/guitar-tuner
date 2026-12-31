@@ -120,12 +120,27 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
 .cabCard h3{font-size:18px;margin:6px 0}
 .cabCard p{font-size:13px;color:var(--muted);line-height:1.45}
 
+/* Phone cabinet selection: obvious Cabs button in Pedals opens the
+   cab page; Back returns. Tablet uses the left rail instead. */
+#phoneCabsBtn{flex:0 0 auto;font-weight:800;color:#7ee7f7;
+  border-color:#00bedd;background:rgba(0,190,221,.14);
+  box-shadow:0 0 16px rgba(0,190,221,.35)}
+#currentCabLabel{margin:8px 0 0}
+.cabHead{justify-content:space-between}
+.cabHead h2{margin:0}
+#cabsBackBtn{font-weight:750;color:#7ee7f7;border-color:#00bedd}
+@media (max-width:699px){
+  #cabPage{display:none}
+  body.cabs #cabPage{display:block}
+  body.cabs header,body.cabs footer,body.cabs section.card:not(#cabPage){display:none}
+}
 /* Tablet layout: full width, left rail, drawer panels */
 #rail{display:none}
 @media (min-width:700px){
   body{max-width:none;width:100%;margin:0;padding:18px 22px 28px 106px}
   header{text-align:left;margin:2px 0 14px}
   header h1{font-size:26px}
+  #phoneCabsBtn,#currentCabLabel{display:none}
   #rail{display:flex;flex-direction:column;justify-content:center;gap:10px;
     position:fixed;left:0;top:0;bottom:0;width:86px;padding:14px 10px;z-index:60;
     background:rgba(18,20,24,.72);border-right:1px solid rgba(255,255,255,.14);
