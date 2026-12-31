@@ -1,15 +1,27 @@
 // Backing-track looper for Guitar Tuner.
 //
-// Isolated module: taps the pedalboard master output (post-pedals) for
-// capture, plays the loop straight to the destination. It never touches
-// tuner pitch detection, pedal DSP, metronome or update code — app.js
-// only exposes a small hook (window.GuitarTunerApp) for ctx/board/tempo.
+// Multi-layer design (v0.15.2+ commit): every layer is its OWN looping
+// BufferSource + gain, all anchored to one master transport start.
+// Layers may have different lengths (e.g. a 1-bar rhythm under a 4-bar
+// lead) and all play at the same time, each wrapping at its own length
+// while staying phase-locked to the transport. Recording a new layer
+// never stops or restarts the layers already playing, and the finished
+// layer joins playback immediately at the correct transport phase —
+// no gap, no restart (the old design mixed everything into one buffer
+// and restarted playback on every overdub, which broke layering).
 //
-// Layers are kept as separate Float32Arrays so undo-last-layer is exact.
-// First pass defines the loop length (free) or a fixed bar count synced
-// to the metronome BPM. Overdubs write at the current loop position.
+// A layer's `phase` is the transport position (samples) at which its
+// sample 0 was recorded, so at transport position P it plays index
+// ((P - phase) mod length). Master Play from stopped re-anchors every
+// layer to phase 0 so all layers start together.
+//
+// Isolated module: taps the pedalboard master (post-pedals) for capture,
+// plays layers straight to the destination. app.js only exposes a small
+// hook (window.GuitarTunerApp) for ctx/board/tempo.
 (function (global) {
   "use strict";
+
+  var MAX_LAYERS = 32;
 
   /* ---------- pure loop math (unit-tested in tests/looper.test.js) ---------- */
 
@@ -18,15 +30,42 @@
     return Math.round(bars * beatsPerBar * (60 / bpm) * sampleRate);
   }
 
-  // Sum layers sample-by-sample with soft clipping so stacked overdubs
-  // saturate instead of hard-clipping. Returns a new Float32Array.
-  function mixLayers(layers) {
+  function layerData(layer) { return layer && layer.data ? layer.data : layer; }
+  function layerAudible(layer) { return !(layer && layer.muted); }
+  function layerVolume(layer) {
+    return layer && typeof layer.volume === "number" ? layer.volume : 1;
+  }
+  function layerPhase(layer) {
+    return layer && typeof layer.phase === "number" ? layer.phase : 0;
+  }
+
+  // Index into a layer of `len` samples at transport position `pos`,
+  // given the layer's sample 0 was recorded at transport `phase`.
+  function layerOffsetAt(pos, phase, len) {
+    if (!len) return 0;
+    return (((pos - phase) % len) + len) % len;
+  }
+
+  // Mixdown of all audible layers. Output length = longest audible
+  // layer (or `outLen` if given); shorter layers repeat (loop) inside
+  // it at their transport phase, volumes applied, soft-clipped.
+  // Accepts plain Float32Arrays (legacy) or layer objects.
+  function mixLayers(layers, outLen) {
     if (!layers || !layers.length) return new Float32Array(0);
-    var len = layers[0].length, out = new Float32Array(len);
-    for (var l = 0; l < layers.length; l++) {
-      var layer = layers[l], n = Math.min(len, layer.length);
-      for (var i = 0; i < n; i++) out[i] += layer[i];
-    }
+    var audible = layers.filter(function (l) {
+      var d = layerData(l);
+      return d && d.length && layerAudible(l);
+    });
+    if (!audible.length) return new Float32Array(0);
+    var len = outLen > 0 ? Math.floor(outLen) : 0;
+    if (!len) audible.forEach(function (l) { len = Math.max(len, layerData(l).length); });
+    var out = new Float32Array(len);
+    audible.forEach(function (l) {
+      var d = layerData(l), vol = layerVolume(l), phase = layerPhase(l);
+      for (var i = 0; i < len; i++) {
+        out[i] += d[layerOffsetAt(i, phase, d.length)] * vol;
+      }
+    });
     for (var j = 0; j < len; j++) out[j] = Math.tanh(out[j]);
     return out;
   }
@@ -44,7 +83,6 @@
   }
 
   // Write chunk into layer at pos, wrapping around the loop end.
-  // Returns the new write position.
   function writeWrapped(layer, pos, chunk) {
     var len = layer.length;
     if (!len) return 0;
@@ -73,7 +111,9 @@
   }
 
   var Pure = {
+    MAX_LAYERS: MAX_LAYERS,
     loopLengthSamples: loopLengthSamples,
+    layerOffsetAt: layerOffsetAt,
     mixLayers: mixLayers,
     crossfadeEnds: crossfadeEnds,
     writeWrapped: writeWrapped,
@@ -85,7 +125,7 @@
 
   var CAPTURE_SRC = `
 class LoopCapture extends AudioWorkletProcessor {
-  constructor(){ super(); this.buf=new Float32Array(4096); this.n=0; }
+  constructor(){ super(); this.buf=new Float32Array(1024); this.n=0; }
   process(inputs){
     const ch=inputs[0]&&inputs[0][0];
     if(ch){ for(let i=0;i<ch.length;i++){ this.buf[this.n++]=ch[i];
@@ -98,58 +138,102 @@ registerProcessor('loop-capture',LoopCapture);`;
   function $(id) { return document.getElementById(id); }
 
   var L = {
-    state: "empty", // empty | countin | recording | playing | overdub | stopped
-    layers: [], loopLen: 0, captureNode: null, captureReady: null,
-    freeChunks: [], freeLen: 0, writePos: 0, overdubLayer: null,
-    source: null, playStartCtx: 0, playStartOffset: 0,
-    gain: null, countTimer: null, clickTimer: null, nextClick: 0, clickBeat: 0,
+    layers: [],            // [{id,name,data,phase,volume,muted,source,gain}]
+    nextId: 1,
+    playing: false,        // master transport running
+    recording: false,      // capturing a new layer (others keep playing)
+    countin: false,
+    transportStartCtx: 0,  // ctx time of transport sample 0
+    rec: null,             // {fixedLen,buf,writePos,chunks,len,phase,startCtx}
+    captureNode: null, captureReady: null,
+    masterGain: null,
+    countTimer: null, clickTimer: null, nextClick: 0, clickBeat: 0,
     backing: { buffer: null, source: null, gain: null, startedAt: 0, offset: 0, playing: false, name: "" }
   };
 
   function app() { return global.GuitarTunerApp; }
   function ctx() { return app().ensureCtx(); }
   function tempo() { return app().getTempo(); } // {bpm, beats}
-
   function setStatus(msg) { var el = $("loopStatus"); if (el) el.textContent = msg; }
 
-  function render() {
-    var btn = $("loopBtn");
-    var labels = {
-      empty: "● Record loop", countin: "✕ Cancel count-in",
-      recording: "▶ Finish & play", playing: "● Overdub",
-      overdub: "▶ Play", stopped: "▶ Play loop"
-    };
-    btn.textContent = labels[L.state] || "● Record loop";
-    btn.classList.toggle("loopRec", L.state === "recording" || L.state === "overdub" || L.state === "countin");
-    $("loopUndo").disabled = !L.layers.length || L.state === "recording";
-    $("loopClear").disabled = !L.layers.length && L.state === "empty";
-    $("loopStop").disabled = !(L.state === "playing" || L.state === "overdub");
-    $("loopSave").disabled = !L.layers.length;
-    var secs = L.loopLen && app() ? (L.loopLen / ctx().sampleRate) : 0;
-    $("loopLayers").textContent = L.layers.length
-      ? L.layers.length + (L.layers.length === 1 ? " layer" : " layers") + " · " + secs.toFixed(1) + "s loop"
-      : "No loop yet";
+  function transportPos() {
+    if (!L.playing) return 0;
+    return Math.max(0, (ctx().currentTime - L.transportStartCtx) * ctx().sampleRate);
+  }
+  function longestLen() {
+    var m = 0;
+    L.layers.forEach(function (l) { m = Math.max(m, l.data.length); });
+    return m;
   }
 
-  function ensureGain() {
-    if (!L.gain) {
-      L.gain = ctx().createGain();
-      L.gain.gain.value = $("loopVol").value / 100;
-      L.gain.connect(ctx().destination);
+  function ensureMaster() {
+    if (!L.masterGain) {
+      L.masterGain = ctx().createGain();
+      L.masterGain.gain.value = $("loopVol").value / 100;
+      L.masterGain.connect(ctx().destination);
       L.backing.gain = ctx().createGain();
       L.backing.gain.gain.value = $("loopVol").value / 100;
       L.backing.gain.connect(ctx().destination);
     }
-    return L.gain;
+    return L.masterGain;
   }
 
-  // Capture tap on the pedalboard master (post-pedals, pre-monitor).
+  /* ---------- per-layer playback ---------- */
+
+  function startLayerSource(layer) {
+    stopLayerSource(layer);
+    ensureMaster();
+    var c = ctx();
+    if (!layer.gain) {
+      layer.gain = c.createGain();
+      layer.gain.connect(L.masterGain);
+    }
+    layer.gain.gain.value = layer.muted ? 0 : layer.volume;
+    var buffer = c.createBuffer(1, layer.data.length, c.sampleRate);
+    buffer.getChannelData(0).set(layer.data);
+    var src = c.createBufferSource();
+    src.buffer = buffer; src.loop = true;
+    src.connect(layer.gain);
+    var offset = layerOffsetAt(transportPos(), layer.phase, layer.data.length);
+    src.start(0, offset / c.sampleRate);
+    layer.source = src;
+  }
+  function stopLayerSource(layer) {
+    if (layer.source) {
+      try { layer.source.stop(); } catch (e) {}
+      try { layer.source.disconnect(); } catch (e) {}
+      layer.source = null;
+    }
+  }
+
+  // Master play: re-anchor every layer to phase 0 so all lengths
+  // start together, then start each at offset 0.
+  function playAll() {
+    if (!L.layers.length) return;
+    ensureMaster();
+    L.transportStartCtx = ctx().currentTime;
+    L.playing = true;
+    L.layers.forEach(function (l) { l.phase = 0; startLayerSource(l); });
+    startClickTrack(L.transportStartCtx);
+    render();
+  }
+
+  // Master stop: silence every layer, keep them all.
+  function stopAll() {
+    L.layers.forEach(stopLayerSource);
+    L.playing = false;
+    stopClickTrack();
+    render();
+  }
+
+  /* ---------- capture ---------- */
+
   function ensureCapture() {
     if (L.captureReady) return L.captureReady;
     var board = app().ensureBoard(), c = ctx();
     L.captureReady = new Promise(function (resolve) {
       function scriptFallback() {
-        var node = c.createScriptProcessor(4096, 1, 1);
+        var node = c.createScriptProcessor(2048, 1, 1);
         node.onaudioprocess = function (e) {
           onChunk(new Float32Array(e.inputBuffer.getChannelData(0)));
         };
@@ -173,19 +257,17 @@ registerProcessor('loop-capture',LoopCapture);`;
   }
 
   function onChunk(chunk) {
-    if (L.state === "recording") {
-      if (L.loopLen > 0) { // fixed bars: fill, auto-finish at the end
-        var room = L.loopLen - L.writePos;
-        var take = chunk.subarray(0, Math.min(room, chunk.length));
-        L.overdubLayer.set(take, L.writePos);
-        L.writePos += take.length;
-        if (L.writePos >= L.loopLen) finishFirstPass();
-      } else { // free length
-        L.freeChunks.push(chunk); L.freeLen += chunk.length;
-        if (L.freeLen > ctx().sampleRate * 120) finishFirstPass(); // 2 min cap
-      }
-    } else if (L.state === "overdub" && L.overdubLayer) {
-      L.writePos = writeWrapped(L.overdubLayer, L.writePos, chunk);
+    if (!L.recording || !L.rec) return;
+    var rec = L.rec;
+    if (rec.fixedLen > 0) {
+      var room = rec.fixedLen - rec.writePos;
+      var take = chunk.subarray(0, Math.min(room, chunk.length));
+      rec.buf.set(take, rec.writePos);
+      rec.writePos += take.length;
+      if (rec.writePos >= rec.fixedLen) finishLayer();
+    } else {
+      rec.chunks.push(chunk); rec.len += chunk.length;
+      if (rec.len > ctx().sampleRate * 120) finishLayer(); // 2 min cap
     }
   }
 
@@ -200,16 +282,16 @@ registerProcessor('loop-capture',LoopCapture);`;
     o.start(when); o.stop(when + 0.12);
   }
 
-  // Optional click track while a bar-synced loop plays/records.
-  // Clicks go to destination only, never into the capture tap.
   function startClickTrack(fromCtxTime) {
     stopClickTrack();
-    if (!$("loopClick").checked || !L.loopLen) return;
+    if (!$("loopClick").checked || !longestLen()) return;
     var t = tempo(), beatDur = 60 / t.bpm;
     L.nextClick = fromCtxTime; L.clickBeat = 0;
     L.clickTimer = setInterval(function () {
       while (L.nextClick < ctx().currentTime + 0.15) {
-        click(L.nextClick, L.clickBeat % t.beats === 0);
+        if (L.nextClick >= ctx().currentTime - 0.05) {
+          click(Math.max(L.nextClick, ctx().currentTime), L.clickBeat % t.beats === 0);
+        }
         L.nextClick += beatDur; L.clickBeat++;
       }
     }, 40);
@@ -219,99 +301,170 @@ registerProcessor('loop-capture',LoopCapture);`;
     L.clickTimer = null;
   }
 
-  function startRecording() {
-    ensureCapture().then(function () {
-      var bars = +$("loopBars").value, t = tempo();
-      L.freeChunks = []; L.freeLen = 0; L.writePos = 0;
-      if (bars > 0) {
-        L.loopLen = loopLengthSamples(bars, t.beats, t.bpm, ctx().sampleRate);
-        L.overdubLayer = new Float32Array(L.loopLen);
-        startClickTrack(ctx().currentTime + 0.05);
-        setStatus("Recording " + bars + (bars === 1 ? " bar" : " bars") + " @ " + t.bpm + " BPM…");
-      } else {
-        L.loopLen = 0; L.overdubLayer = null;
-        setStatus("Recording free loop — tap Finish & play on the downbeat.");
-      }
-      L.state = "recording"; render();
-    });
-  }
+  /* ---------- recording a layer ---------- */
 
-  function finishFirstPass() {
-    var layer;
-    if (L.loopLen > 0) {
-      layer = L.overdubLayer;
-    } else {
-      layer = new Float32Array(L.freeLen);
-      var off = 0;
-      L.freeChunks.forEach(function (ch) { layer.set(ch, off); off += ch.length; });
-      L.freeChunks = []; L.freeLen = 0;
-      if (layer.length < ctx().sampleRate * 0.25) {
-        L.state = "empty"; setStatus("Loop too short — record at least a beat or two.");
-        render(); return;
-      }
-      crossfadeEnds(layer, 256);
-      L.loopLen = layer.length;
+  function startLayerRecording() {
+    if (L.layers.length >= MAX_LAYERS) {
+      setStatus("Layer limit reached (" + MAX_LAYERS + ") — delete or clear a layer first.");
+      return;
     }
-    L.overdubLayer = null;
-    L.layers = [layer];
-    startPlayback(0);
-    setStatus("Looping — tap Overdub to add a layer. Use headphones on mic input.");
-  }
-
-  function loopPosition() {
-    if (!L.loopLen || (L.state !== "playing" && L.state !== "overdub")) return 0;
-    var elapsed = (ctx().currentTime - L.playStartCtx) * ctx().sampleRate + L.playStartOffset;
-    return ((elapsed % L.loopLen) + L.loopLen) % L.loopLen;
-  }
-
-  function startPlayback(offsetSamples) {
-    stopSource();
-    ensureGain();
-    var c = ctx(), mixed = mixLayers(L.layers);
-    var buffer = c.createBuffer(1, mixed.length, c.sampleRate);
-    buffer.getChannelData(0).set(mixed);
-    var src = c.createBufferSource();
-    src.buffer = buffer; src.loop = true;
-    src.connect(L.gain);
-    var offsetSec = (offsetSamples || 0) / c.sampleRate;
-    src.start(0, offsetSec);
-    L.source = src;
-    L.playStartCtx = c.currentTime;
-    L.playStartOffset = offsetSamples || 0;
-    L.state = "playing";
-    startClickTrack(c.currentTime - offsetSec);
-    render();
-  }
-
-  function stopSource() {
-    if (L.source) { try { L.source.stop(); } catch (e) {} L.source.disconnect(); L.source = null; }
-  }
-
-  function startOverdub() {
     ensureCapture().then(function () {
-      L.overdubLayer = new Float32Array(L.loopLen);
-      L.writePos = Math.floor(loopPosition());
-      L.state = "overdub";
-      setStatus("Overdubbing layer " + (L.layers.length + 1) + " — tap Play to keep it.");
+      var bars = +$("loopBars").value, t = tempo(), c = ctx();
+      // If nothing is playing yet, the transport starts with this
+      // layer: anchor it so sample 0 is transport 0.
+      if (!L.playing) {
+        L.transportStartCtx = c.currentTime;
+        L.playing = true;
+        L.layers.forEach(function (l) { l.phase = 0; startLayerSource(l); });
+      }
+      L.rec = {
+        fixedLen: bars > 0 ? loopLengthSamples(bars, t.beats, t.bpm, c.sampleRate) : 0,
+        buf: null, writePos: 0, chunks: [], len: 0,
+        phase: Math.floor(transportPos()), startCtx: c.currentTime
+      };
+      if (L.rec.fixedLen > 0) L.rec.buf = new Float32Array(L.rec.fixedLen);
+      L.recording = true;
+      if (bars > 0) {
+        setStatus("Recording layer " + (L.layers.length + 1) + " — " + bars +
+          (bars === 1 ? " bar" : " bars") + " @ " + t.bpm + " BPM" +
+          (L.layers.length ? ", other layers keep playing…" : "…"));
+      } else {
+        setStatus("Recording layer " + (L.layers.length + 1) +
+          " (free length) — tap Finish layer on the downbeat." +
+          (L.layers.length ? " Other layers keep playing." : ""));
+      }
       render();
     });
   }
 
-  function finishOverdub() {
-    if (L.overdubLayer) { L.layers.push(L.overdubLayer); L.overdubLayer = null; }
-    startPlayback(Math.floor(loopPosition()));
-    setStatus("Looping " + L.layers.length + " layers.");
+  function finishLayer() {
+    if (!L.rec) return;
+    var rec = L.rec, data;
+    L.rec = null; L.recording = false;
+    if (rec.fixedLen > 0) {
+      data = rec.buf;
+    } else {
+      data = new Float32Array(rec.len);
+      var off = 0;
+      rec.chunks.forEach(function (ch) { data.set(ch, off); off += ch.length; });
+      if (data.length < ctx().sampleRate * 0.25) {
+        setStatus("Layer too short — record at least a beat or two.");
+        if (!L.layers.length) { L.playing = false; }
+        render(); return;
+      }
+      crossfadeEnds(data, 256);
+    }
+    var layer = {
+      id: L.nextId++, name: "Layer",
+      data: data, phase: rec.phase, volume: 1, muted: false,
+      source: null, gain: null
+    };
+    layer.name = "Layer " + (L.layers.length + 1);
+    L.layers.push(layer);
+    // Join playback NOW at the correct transport phase. Every other
+    // layer keeps playing untouched — no restart, no gap.
+    if (L.playing) startLayerSource(layer);
+    setStatus("Layer " + L.layers.length + " looping (" +
+      (data.length / ctx().sampleRate).toFixed(1) + "s) with " +
+      (L.layers.length - 1) + " other" + (L.layers.length === 2 ? "" : "s") +
+      " — record another, any length.");
+    render();
+  }
+
+  function cancelRecording() {
+    L.rec = null; L.recording = false;
+    if (!L.layers.length) L.playing = false;
+    setStatus("Recording cancelled. Layers kept.");
+    render();
   }
 
   function countInThenRecord() {
     var t = tempo(), beatDur = 60 / t.bpm, start = ctx().currentTime + 0.08;
     for (var i = 0; i < t.beats; i++) click(start + i * beatDur, i === 0);
-    L.state = "countin";
+    L.countin = true;
     setStatus("Count-in… " + t.beats + " beats @ " + t.bpm + " BPM");
     render();
     L.countTimer = setTimeout(function () {
-      if (L.state === "countin") startRecording();
+      L.countin = false;
+      startLayerRecording();
     }, t.beats * beatDur * 1000);
+  }
+
+  /* ---------- layer list UI ---------- */
+
+  function renderLayerList() {
+    var list = $("loopLayerList");
+    if (!list) return;
+    list.innerHTML = "";
+    L.layers.forEach(function (layer, idx) {
+      var row = document.createElement("div");
+      row.className = "loopLayerRow" + (layer.muted ? " muted" : "");
+
+      var name = document.createElement("span");
+      name.className = "loopLayerName";
+      name.textContent = (idx + 1) + ". " + layer.name + " · " +
+        (layer.data.length / ctx().sampleRate).toFixed(1) + "s";
+      row.appendChild(name);
+
+      var vol = document.createElement("input");
+      vol.type = "range"; vol.min = "0"; vol.max = "100";
+      vol.value = String(Math.round(layer.volume * 100));
+      vol.setAttribute("aria-label", layer.name + " volume");
+      vol.addEventListener("input", function () {
+        layer.volume = this.value / 100;
+        if (layer.gain && !layer.muted) layer.gain.gain.value = layer.volume;
+      });
+      row.appendChild(vol);
+
+      var mute = document.createElement("button");
+      mute.type = "button";
+      mute.textContent = layer.muted ? "🔇" : "🔊";
+      mute.title = layer.muted ? "Unmute layer" : "Mute layer";
+      mute.setAttribute("aria-label", mute.title + " " + (idx + 1));
+      mute.setAttribute("aria-pressed", String(layer.muted));
+      mute.addEventListener("click", function () {
+        layer.muted = !layer.muted;
+        if (layer.gain) layer.gain.gain.value = layer.muted ? 0 : layer.volume;
+        render();
+      });
+      row.appendChild(mute);
+
+      var del = document.createElement("button");
+      del.type = "button"; del.textContent = "✕";
+      del.title = "Delete layer";
+      del.setAttribute("aria-label", "Delete layer " + (idx + 1));
+      del.addEventListener("click", function () {
+        stopLayerSource(layer);
+        L.layers = L.layers.filter(function (l) { return l !== layer; });
+        if (!L.layers.length && !L.recording) { L.playing = false; stopClickTrack(); }
+        setStatus("Deleted " + layer.name + " — " + L.layers.length + " left.");
+        render();
+      });
+      row.appendChild(del);
+      list.appendChild(row);
+    });
+  }
+
+  function render() {
+    var btn = $("loopBtn");
+    if (!btn) return;
+    if (L.countin) btn.textContent = "✕ Cancel count-in";
+    else if (L.recording) btn.textContent = "▶ Finish layer";
+    else if (!L.layers.length) btn.textContent = "● Record loop";
+    else if (L.playing) btn.textContent = "● Record new layer";
+    else btn.textContent = "▶ Play all layers";
+    btn.classList.toggle("loopRec", L.recording || L.countin);
+    $("loopUndo").disabled = !L.layers.length || L.recording;
+    $("loopClear").disabled = !L.layers.length && !L.recording;
+    $("loopStop").disabled = !L.playing && !L.recording;
+    $("loopSave").disabled = !L.layers.length;
+    var secs = longestLen() && app() ? longestLen() / ctx().sampleRate : 0;
+    $("loopLayers").textContent = L.layers.length
+      ? L.layers.length + (L.layers.length === 1 ? " layer" : " layers") +
+        " playing together · longest " + secs.toFixed(1) + "s" +
+        (L.playing ? "" : " · stopped")
+      : "No loop yet";
+    renderLayerList();
   }
 
   /* ---------- backing track file ---------- */
@@ -323,7 +476,7 @@ registerProcessor('loop-capture',LoopCapture);`;
   }
   function playBacking() {
     if (!L.backing.buffer) return;
-    ensureGain(); stopBacking();
+    ensureMaster(); stopBacking();
     var c = ctx(), src = c.createBufferSource();
     src.buffer = L.backing.buffer; src.loop = true;
     src.playbackRate.value = +$("backingSpeed").value / 100;
@@ -347,51 +500,47 @@ registerProcessor('loop-capture',LoopCapture);`;
     $("loopBtn").addEventListener("click", function () {
       if (!app()) return;
       ctx();
-      if (L.state === "empty") {
-        if ($("loopCountIn").checked) countInThenRecord(); else startRecording();
-      } else if (L.state === "countin") {
-        clearTimeout(L.countTimer); L.state = "empty"; setStatus("Count-in cancelled."); render();
-      } else if (L.state === "recording") finishFirstPass();
-      else if (L.state === "playing") startOverdub();
-      else if (L.state === "overdub") finishOverdub();
-      else if (L.state === "stopped") { startPlayback(0); setStatus("Looping."); }
+      if (L.countin) {
+        clearTimeout(L.countTimer); L.countin = false;
+        setStatus("Count-in cancelled."); render();
+      } else if (L.recording) finishLayer();
+      else if (L.layers.length && !L.playing) {
+        playAll();
+        setStatus("Playing all " + L.layers.length + " layers together.");
+      } else if ($("loopCountIn").checked && !L.layers.length) countInThenRecord();
+      else startLayerRecording();
     });
     $("loopStop").addEventListener("click", function () {
-      if (L.state === "overdub") { L.overdubLayer = null; } // discard partial layer
-      stopSource(); stopClickTrack();
-      L.state = L.layers.length ? "stopped" : "empty";
-      setStatus("Stopped. Loop kept — Play, Undo or Clear.");
+      if (L.recording) cancelRecording();
+      stopAll();
+      setStatus(L.layers.length
+        ? "Stopped. All " + L.layers.length + " layers kept — Play all, record more, or Clear."
+        : "Stopped.");
       render();
     });
     $("loopUndo").addEventListener("click", function () {
       if (!L.layers.length) return;
-      var pos = Math.floor(loopPosition()), wasPlaying = L.state === "playing";
-      L.layers.pop();
-      if (!L.layers.length) {
-        stopSource(); stopClickTrack(); L.loopLen = 0; L.state = "empty";
-        setStatus("All layers undone.");
-      } else {
-        if (wasPlaying) startPlayback(pos);
-        setStatus("Undid last layer — " + L.layers.length + " left.");
-      }
+      var layer = L.layers.pop();
+      stopLayerSource(layer);
+      if (!L.layers.length && !L.recording) { L.playing = false; stopClickTrack(); }
+      setStatus("Undid " + layer.name + " — " + L.layers.length + " left.");
       render();
     });
     $("loopClear").addEventListener("click", function () {
-      clearTimeout(L.countTimer);
-      stopSource(); stopClickTrack();
-      L.layers = []; L.loopLen = 0; L.overdubLayer = null; L.freeChunks = []; L.freeLen = 0;
-      L.state = "empty"; setStatus("Loop cleared."); render();
+      clearTimeout(L.countTimer); L.countin = false;
+      L.rec = null; L.recording = false;
+      stopAll();
+      L.layers = [];
+      setStatus("All layers cleared.");
+      render();
     });
     $("loopVol").addEventListener("input", function () {
-      ensureGain();
-      L.gain.gain.value = this.value / 100;
+      ensureMaster();
+      L.masterGain.gain.value = this.value / 100;
       L.backing.gain.gain.value = this.value / 100;
     });
     $("loopSave").addEventListener("click", async function () {
       if (!L.layers.length) return;
-      // Stream through the AndroidSaver bridge (Music/GuitarTuner).
-      // A blob: download link crashes Android WebView's download
-      // listener; FileSaver catches every failure as a status.
       var btn = this;
       try {
         btn.disabled = true;
@@ -401,8 +550,8 @@ registerProcessor('loop-capture',LoopCapture);`;
           var res = await FileSaver.saveBlob(blob, "guitar-loop.wav",
             "audio/wav", "audio", { status: setStatus });
           if (res.ok) {
-            setStatus("Saved to " + res.where + " (" +
-              L.layers.length + " layers mixed).");
+            setStatus("Saved to " + res.where + " (" + L.layers.length +
+              " layers mixed, shorter layers looped inside).");
           }
         } else {
           setStatus("Saving is not available here.");
@@ -432,18 +581,17 @@ registerProcessor('loop-capture',LoopCapture);`;
       $("backingSpeedLabel").textContent = (+this.value / 100).toFixed(2) + "×";
       if (L.backing.source) L.backing.source.playbackRate.value = +this.value / 100;
     });
-    // Progress bar at 10 Hz via transform, only while a loop is
-    // active (was a 60 fps rAF + layout write forever, even idle).
+    // Progress bar at 10 Hz via transform, only while active.
     var bar = $("loopProgressFill"), lastBarAt = 0;
     (function progress(now) {
       requestAnimationFrame(progress);
       if (!bar || now - lastBarAt < 100) return;
       lastBarAt = now;
       var pct = 0;
-      if (L.state === "recording" && L.loopLen) pct = L.writePos / L.loopLen * 100;
-      else if (L.loopLen) pct = loopPosition() / L.loopLen * 100;
+      if (L.recording && L.rec && L.rec.fixedLen) pct = L.rec.writePos / L.rec.fixedLen * 100;
+      else if (L.playing && longestLen()) pct = (transportPos() % longestLen()) / longestLen() * 100;
       bar.style.transform = "scaleX(" + (pct / 100).toFixed(3) + ")";
-      bar.className = (L.state === "recording" || L.state === "overdub") ? "rec" : "";
+      bar.className = L.recording ? "rec" : "";
     })(0);
     render();
   }

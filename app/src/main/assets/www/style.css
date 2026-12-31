@@ -195,6 +195,11 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
 .loopRow select{flex:none;padding:10px 12px}
 .loopCheck input{width:20px;height:20px;accent-color:#00bedd}
 #loopVol,#backingSpeed{width:100%;accent-color:#00bedd}
+.loopLayerRow{display:flex;align-items:center;gap:10px;margin-top:8px;padding:8px 10px;border-radius:12px;background:rgba(18,19,23,.36);border:1px solid var(--stroke-soft)}
+.loopLayerRow.muted{opacity:.55}
+.loopLayerName{flex:1;font-size:14px;font-weight:700;color:var(--bone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.loopLayerRow input[type=range]{flex:1;accent-color:#00bedd;min-width:70px}
+.loopLayerRow button{flex:none;padding:8px 12px}
 .backingPick{flex:1;text-align:center;padding:13px 17px;border-radius:15px;cursor:pointer;
   background:rgba(18,19,23,.46);border:1px solid rgba(0,190,221,.45);color:#bdeffb;
   font-weight:700;text-transform:none;letter-spacing:0;font-size:16px;margin:0}

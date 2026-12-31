@@ -94,7 +94,7 @@
 
 <section class="card" id="looperCard">
   <h2>🔁 Looper — backing track</h2>
-  <p class="hint">Records through your pedal chain. First pass sets the loop, then overdub layers over it. Use headphones on microphone input.</p>
+  <p class="hint">Records through your pedal chain. Record many layers — any length each — and they all loop together at the same time. Shorter layers repeat inside longer ones. Use headphones on microphone input.</p>
   <div class="loopProgress"><div id="loopProgressFill"></div></div>
   <div class="row">
     <button id="loopBtn" class="primary" type="button">● Record loop</button>
@@ -106,6 +106,7 @@
     <button id="loopSave" type="button" disabled>⬇ Save WAV</button>
   </div>
   <p id="loopLayers" class="hint">No loop yet</p>
+  <div id="loopLayerList"></div>
   <div class="row loopRow">
     <label>Length
       <select id="loopBars">

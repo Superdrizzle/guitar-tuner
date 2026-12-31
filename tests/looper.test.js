@@ -68,4 +68,48 @@ t("seamless wrap: fixed-bar layer length exact, no drift over cycles", () => {
   assert.strictEqual(pos, 0);
 });
 
+
+t("many layers cap is 32", () => assert.strictEqual(L.MAX_LAYERS, 32));
+t("different lengths loop together: short layer repeats inside long", () => {
+  const short={data:new Float32Array([1,0]),volume:1,muted:false,phase:0};
+  const long={data:new Float32Array([0,0,0,0,0,0]),volume:1,muted:false,phase:0};
+  const out=L.mixLayers([short,long]);
+  assert.strictEqual(out.length,6);
+  // short hits at 0,2,4 — repeats 3x inside the 6-sample layer
+  [0,2,4].forEach(i=>assert.ok(Math.abs(out[i]-Math.tanh(1))<1e-6, "hit "+i));
+  [1,3,5].forEach(i=>assert.strictEqual(out[i],0));
+});
+t("phase sync: layer recorded later stays anchored to transport", () => {
+  // layer len 4 recorded at transport 6: at pos 6 plays 0, pos 7 plays 1, pos 10 wraps to 0
+  assert.strictEqual(L.layerOffsetAt(6,6,4),0);
+  assert.strictEqual(L.layerOffsetAt(7,6,4),1);
+  assert.strictEqual(L.layerOffsetAt(10,6,4),0);
+  assert.strictEqual(L.layerOffsetAt(0,6,4),2);
+  // two layers different lengths share transport: pos 12 both at 0 (lcm sync)
+  assert.strictEqual(L.layerOffsetAt(12,0,4),0);
+  assert.strictEqual(L.layerOffsetAt(12,0,6),0);
+  assert.strictEqual(L.layerOffsetAt(13,0,4),1);
+  assert.strictEqual(L.layerOffsetAt(13,0,6),1);
+});
+t("mixdown respects per-layer volume and mute", () => {
+  const a={data:new Float32Array([1,1]),volume:0.5,muted:false,phase:0};
+  const b={data:new Float32Array([1,1]),volume:1,muted:true,phase:0};
+  const out=L.mixLayers([a,b]);
+  assert.ok(Math.abs(out[0]-Math.tanh(0.5))<1e-6);
+  assert.strictEqual(L.mixLayers([b]).length,0); // all muted = silence
+});
+t("mixdown phase offset shifts short layer inside long", () => {
+  const short={data:new Float32Array([1,0,0,0]),volume:1,muted:false,phase:2};
+  const long={data:new Float32Array(8),volume:1,muted:false,phase:0};
+  const out=L.mixLayers([short,long]);
+  assert.ok(Math.abs(out[2]-Math.tanh(1))<1e-6);
+  assert.ok(Math.abs(out[6]-Math.tanh(1))<1e-6);
+  assert.strictEqual(out[0],0);
+});
+t("32 layers mix finite and bounded", () => {
+  const layers=Array.from({length:32},(_,i)=>({data:new Float32Array([0.5,-0.5,0.25]),volume:1,muted:false,phase:i}));
+  const out=L.mixLayers(layers);
+  out.forEach(v=>{assert.ok(Number.isFinite(v));assert.ok(Math.abs(v)<=1);});
+});
+
 console.log(pass + " tests passed");
