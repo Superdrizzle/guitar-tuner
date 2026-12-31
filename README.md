@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 - 🎤 **Microphone mode** — tune and record acoustic guitar with the phone mic, no cables needed
 - ⏺️ **Recorder** — record your playing (pedal sound included) and play it back
 - 🔁 **Looper / backing track** — record a loop through your pedal chain (free length or 1/2/4/8 bars synced to metronome BPM, with count-in and optional click), overdub layers, undo last layer, clear, save the mix as WAV; or load an MP3/WAV backing track and loop it at 0.5–1.5× speed
-- 🎛️ **14 pedals** — noise gate, compressor, wah, overdrive, distortion, fuzz, vibe, EQ, harmonizer, synth, chorus, delay, reverb and cab sim (5 modeled cabinets), switch by icon
+- 🎛️ **14 pedals** — noise gate, compressor, wah, overdrive, distortion, fuzz, vibe, EQ, harmonizer, synth, chorus, delay, reverb and cab sim (15 modeled cabinets incl. Orange-style, tweed 4x10 and full stacks), switch by icon
 - 🎚️ **Presets** — factory style presets (Vintage Strat, Jimi-Style Strat, Classic Rock Les Paul, Purple Rain + Solo, Grunge, Acoustic, John Mayer Style, Rage Against the Machine Style, Tool Style) plus saveable user presets: save/save-as/rename/delete, export/import JSON; a preset captures every pedal, cabinet and master volume ([recipes](docs/PRESETS.md))
 - 🕰️ **Metronome** — tap tempo, 40–220 BPM, beats/bar, practice timer
 - 🎼 **Alternate tunings** — Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
@@ -27,7 +27,7 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 
 ## Status
 
-✅ v0.12.0 — lag elimination pass: zero-cost bypass pedals, precomputed DSP coefficients, interactive-latency audio (typical preset DSP CPU 46.5% -> 8.7% of a core; docs/LATENCY.md). v0.11.0 — tablet full-width layout, fixed labelled left rail, cabinet images on the cab selector; old pedal icons restored (visible on load) and presets carry pedal icons: picker on save, make-a-preset-from-an-icon quick-create. v0.10.0 — pedal presets (9 factory style tones + Purple Rain Solo, saveable user presets with export/import) and 3 new pedals (wah, vibe, EQ) plus delay time. v0.10.0 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
+✅ v0.13.0 — 10 more modeled cabinets (15 total): Orange-style 4x12, tweed 4x10, British full stack 8x12, Recto-style oversized, 5150-style, vintage-modern, Hiwatt-style, Deluxe-style 1x12, oversized 2x12, metal full stack 8x12 — each with cab image, style models not IRs. v0.12.0 — lag elimination pass: zero-cost bypass pedals, precomputed DSP coefficients, interactive-latency audio (typical preset DSP CPU 46.5% -> 8.7% of a core; docs/LATENCY.md). v0.11.0 — tablet full-width layout, fixed labelled left rail, cabinet images on the cab selector; old pedal icons restored (visible on load) and presets carry pedal icons: picker on save, make-a-preset-from-an-icon quick-create. v0.10.0 — pedal presets (9 factory style tones + Purple Rain Solo, saveable user presets with export/import) and 3 new pedals (wah, vibe, EQ) plus delay time. v0.10.0 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases); history in [CHANGELOG.md](CHANGELOG.md); branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 

@@ -1,4 +1,4 @@
-// Simulated guitar pedalboard for digital input — lag pass v0.12.0
+// Simulated guitar pedalboard for digital input — v0.13.0 (15 cabinets), lag pass v0.12.0
 // (zero-cost bypass, precomputed coefficients, control-rate updates;
 // see docs/LATENCY.md), quality pass v0.9.0,
 // wah/vibe/EQ + delay-time added v0.10.0 for the preset system.
@@ -120,7 +120,38 @@ const CAB_MODELS={
     ['lowpass',4800,0.7,0],['lowpass',5600,0.7,0],['lowpass',6500,0.7,0]]},
   slant:{gain:0.84,sections:[['highpass',76,0.8,0],['peak',98,1.0,5.2],['peak',300,1.0,1.2],
     ['peak',760,1.2,2.2],['peak',1500,1.4,-2.2],['peak',2900,1.5,3.8],['peak',4600,1.8,1.0],
-    ['lowpass',5200,0.7,0],['lowpass',6100,0.7,0],['lowpass',7100,0.7,0]]}
+    ['lowpass',5200,0.7,0],['lowpass',6100,0.7,0],['lowpass',7100,0.7,0]]},
+  // v0.13.0: 10 more popular/recommended cab styles (models, no logos).
+  orange412:{gain:0.84,sections:[['highpass',78,0.8,0],['peak',95,1.0,5.0],['peak',650,1.1,2.2],
+    ['peak',1400,1.3,1.2],['peak',2800,1.5,6.5],['notch',5200,2.5,0],['peak',3900,1.8,-1.0],
+    ['lowpass',5000,0.7,0],['lowpass',5800,0.7,0],['lowpass',6700,0.7,0]]},
+  tweed410:{gain:0.80,sections:[['highpass',95,0.8,0],['peak',160,1.1,2.4],['peak',500,1.0,-1.2],
+    ['peak',1200,1.2,2.6],['peak',2800,1.5,3.2],['peak',4500,1.7,1.2],['notch',6200,2.5,0],
+    ['lowpass',5200,0.7,0],['lowpass',6100,0.7,0],['lowpass',7100,0.7,0]]},
+  britstack:{gain:0.82,sections:[['highpass',70,0.8,0],['peak',88,1.0,6.0],['peak',250,1.0,2.0],
+    ['peak',700,1.2,2.2],['peak',1600,1.4,-2.0],['peak',3000,1.5,4.0],['peak',4700,1.8,0.8],
+    ['lowpass',5000,0.7,0],['lowpass',5900,0.7,0],['lowpass',6900,0.7,0]]},
+  recto412:{gain:0.85,sections:[['highpass',72,0.8,0],['peak',82,1.0,6.5],['peak',320,1.0,-2.0],
+    ['peak',900,1.2,-2.5],['peak',2400,1.5,3.0],['peak',4200,1.8,2.0],['notch',5800,2.5,0],
+    ['lowpass',4200,0.7,0],['lowpass',5000,0.7,0],['lowpass',5900,0.7,0]]},
+  evh412:{gain:0.83,sections:[['highpass',80,0.8,0],['peak',100,1.0,4.2],['peak',450,1.0,1.2],
+    ['peak',1100,1.2,2.0],['peak',2600,1.5,4.5],['peak',5000,1.8,1.2],['notch',6800,2.5,0],
+    ['lowpass',5400,0.7,0],['lowpass',6300,0.7,0],['lowpass',7300,0.7,0]]},
+  friedman412:{gain:0.85,sections:[['highpass',78,0.8,0],['peak',102,1.0,4.5],['peak',380,1.0,2.0],
+    ['peak',850,1.2,2.8],['peak',2100,1.4,-1.2],['peak',3200,1.5,3.5],['peak',4400,1.8,-1.6],
+    ['lowpass',4700,0.7,0],['lowpass',5500,0.7,0],['lowpass',6500,0.7,0]]},
+  hiwatt412:{gain:0.80,sections:[['highpass',85,0.8,0],['peak',110,1.0,2.2],['peak',600,1.0,1.0],
+    ['peak',1800,1.3,1.6],['peak',3500,1.5,2.6],['peak',5500,1.8,1.2],['notch',7400,2.5,0],
+    ['lowpass',6200,0.7,0],['lowpass',7100,0.7,0],['lowpass',8100,0.7,0]]},
+  deluxe112:{gain:0.80,sections:[['highpass',88,0.8,0],['peak',125,1.1,2.6],['peak',400,1.0,-3.0],
+    ['peak',1000,1.2,-1.2],['peak',2600,1.5,3.0],['peak',4800,1.7,3.0],['notch',6600,2.5,0],
+    ['lowpass',5800,0.7,0],['lowpass',6700,0.7,0],['lowpass',7700,0.7,0]]},
+  bogner212:{gain:0.84,sections:[['highpass',76,0.8,0],['peak',92,1.0,5.0],['peak',300,1.0,1.6],
+    ['peak',750,1.2,1.2],['peak',2000,1.4,-1.6],['peak',3000,1.5,3.2],['peak',4500,1.8,-1.0],
+    ['lowpass',4800,0.7,0],['lowpass',5600,0.7,0],['lowpass',6600,0.7,0]]},
+  metalstack:{gain:0.82,sections:[['highpass',66,0.8,0],['peak',78,1.0,7.0],['peak',220,1.0,2.0],
+    ['peak',600,1.1,-2.0],['peak',1400,1.3,-2.0],['peak',2800,1.5,4.2],['peak',4500,1.8,1.0],
+    ['lowpass',4400,0.7,0],['lowpass',5200,0.7,0],['lowpass',6200,0.7,0]]}
 };
 class PedalProcessor extends AudioWorkletProcessor{
   constructor(){

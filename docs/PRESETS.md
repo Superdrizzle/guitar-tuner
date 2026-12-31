@@ -1,6 +1,6 @@
 # Pedal presets — recipes, research, honest limits
 
-Factory style presets (v0.10.0) plus saveable user presets. A preset
+Factory style presets (v0.10.0, pedal icons v0.11.0) plus saveable user presets. A preset
 captures **every** pedal (on/off, amount, extra params: wah park
 position, EQ bass/mid/treble, delay time), the cabinet choice and
 master volume. Factory presets are read-only — tweak one and Save to
@@ -8,7 +8,7 @@ keep your own copy. User presets persist in localStorage, can be
 renamed/deleted, and export/import as JSON (paste or file).
 
 These are original recipes *inspired by* well-known rigs, mapped onto
-this app's 14 pedals and 5 modeled cabinets. No artist endorsement.
+this app's 14 pedals and 15 modeled cabinets. No artist endorsement.
 Amounts below are 0–100 slider values; unlisted pedals are off.
 
 ## New pedals added for these tones (v0.10.0)

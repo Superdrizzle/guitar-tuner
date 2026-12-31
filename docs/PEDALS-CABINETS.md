@@ -21,7 +21,7 @@ C++/LV2, so this app **reimplements the ideas** for Web Audio
 | Delay | Clean feedback | Damped + highpassed + soft-saturated feedback |
 | Switching | Instant on/off (clicks), zipper amounts | 12 ms crossfades, 30 ms amount smoothing |
 | Levels | Drives ~+10 dB jump, cab +gain, hard clip at ±1 | Level-matched per pedal, DC blocker, soft-knee limiter |
-| Cabinets | 2 lowpasses + thump/air blend, dry fizz mixed in | 5 modeled cascades (below), full-wet |
+| Cabinets | 2 lowpasses + thump/air blend, dry fizz mixed in | 15 modeled cascades (below), full-wet |
 
 Measured in Node against the real worklet processor (`tests/pedals.test.js`):
 bypass level-transparent; every pedal RMS level-matched at amount 0.7;
@@ -30,8 +30,18 @@ peak ≤ 1, no NaN; cabinet 10 kHz rolloff −24…−39 dB vs 500 Hz.
 
 ## Cabinets — modeled, not captured
 
-The 5 cabinets (Twin 2×12 open, AC30 2×12 open, Greenback 4×12 closed,
-1×12 open combo, 4×12 slant closed) are **physical-style models**:
+The 15 cabinets are **physical-style models**. Original 5: Twin 2×12 open,
+AC30 2×12 open, Greenback 4×12 closed, 1×12 open combo, 4×12 slant.
+Added v0.13.0 (popular/recommended styles from cab roundups — Guitar World,
+Thomann, retailer best-seller lists): Orange-style 4×12 (V30-style, tight
+floor-coupled lows, upper-mid bark), tweed 4×10 (loose lows, honking mids),
+British full stack 8×12, Recto-style oversized 4×12 (scooped, dark),
+5150-style 4×12 (bright upper mids), vintage-modern 4×12 (Greenback/V30 mix),
+Hiwatt-style 4×12 (flat, extended top), Deluxe-style 1×12 (scooped, glassy),
+oversized 2×12, metal full stack 8×12 (max low weight). Style names only,
+no logos/trademark artwork; each card image is generated photo-style art of
+that cabinet type. Only the selected cab runs (10 biquads), so extra cabs
+cost zero CPU — the v0.12 lag fix is unchanged.
 a cascade of biquads for speaker/box resonance, mid character,
 cone-breakup presence peak and notch, and three lowpass sections for the
 steep real-speaker high-frequency rolloff. The Cab Sim slider is

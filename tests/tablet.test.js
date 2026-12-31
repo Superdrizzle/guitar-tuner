@@ -26,7 +26,9 @@ test("every left-rail icon targets an existing panel", () => {
 
 test("cabinet cards show real cab images that ship in assets", () => {
   const imgs = [...html.matchAll(/class="cabImg" src="cabs\/(\w+)\.jpg"/g)].map(m => m[1]);
-  assert.deepStrictEqual(imgs, ["twin", "ac30", "greenback", "champ", "slant"]);
+  assert.deepStrictEqual(imgs, ["twin", "ac30", "greenback", "champ", "slant",
+    "orange412", "tweed410", "britstack", "recto412", "evh412",
+    "friedman412", "hiwatt412", "deluxe112", "bogner212", "metalstack"]);
   for (const name of imgs) {
     const f = path.join(www, "cabs", name + ".jpg");
     assert.ok(fs.existsSync(f) && fs.statSync(f).size > 10000, name + ".jpg");

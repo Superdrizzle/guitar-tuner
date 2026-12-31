@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.13.0
+- 10 more high-quality modeled cabinets (15 total), popular/recommended styles: Orange-style 4x12 (V30-style), tweed 4x10, British full stack 8x12, Recto-style oversized 4x12, 5150-style 4x12, vintage-modern (Greenback/V30-mix) 4x12, Hiwatt-style 4x12, Deluxe-style 1x12, oversized 2x12, metal full stack 8x12. Each a distinct multi-resonator model with measured response and a photo-style cab image (no logos); style models, not captured IRs. Selector grid handles 15 on tablet + phone; presets backward compatible; unselected cabs cost zero CPU (lag fix kept).
+
 ## v0.12.0
 - Lag elimination pass (see docs/LATENCY.md): off pedals are now truly zero-cost (all 14 ran every sample before, even in bypass), coefficients precomputed, no per-sample exp/log/allocations in the audio thread, numeric state arrays. Measured DSP CPU: bypass 19.2% -> 0.3% of a core, typical preset 46.5% -> 8.7%, Jimi preset 52.7% -> 9.0%. Pedal sound unchanged (4x oversampling kept, alias/level tests pass).
 - AudioContext uses latencyHint interactive (smallest stable buffer); getUserMedia mono + zero-latency request, processing off; status line shows measured output latency. Wired headphones recommended — Bluetooth adds 100-300 ms.

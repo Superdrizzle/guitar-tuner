@@ -75,7 +75,9 @@ test("drive aliasing suppressed at max gain (7 kHz probe)", () => {
 
 test("cabinets: speaker HF rolloff + distinct voicings", () => {
   const resp = {};
-  for (const cab of ["twin", "ac30", "greenback", "champ", "slant"]) {
+  for (const cab of ["twin", "ac30", "greenback", "champ", "slant",
+      "orange412", "tweed410", "britstack", "recto412", "evh412",
+      "friedman412", "hiwatt412", "deluxe112", "bogner212", "metalstack"]) {
     resp[cab] = {};
     for (const f of [500, 3000, 10000]) {
       const p = makeProc();
@@ -90,6 +92,14 @@ test("cabinets: speaker HF rolloff + distinct voicings", () => {
   // AC30 brighter than Greenback at 3 kHz; Greenback darker at 10 kHz
   assert.ok(resp.ac30[3000] > resp.greenback[3000] + 2);
   assert.ok(resp.greenback[10000] < resp.twin[10000]);
+  // v0.13 cabs distinct: Hiwatt brightest top, Recto/metal dark + scooped,
+  // Orange upper-mid bark, tweed mid-forward vs Deluxe scooped.
+  assert.ok(resp.hiwatt412[10000] > resp.recto412[10000] + 3, "hiwatt brighter than recto");
+  assert.ok(resp.orange412[3000] > resp.recto412[3000] + 1.5, "orange bark");
+  assert.ok(resp.tweed410[500] > resp.deluxe112[500] + 1, "tweed mids vs deluxe scoop");
+  const sigs = new Set(Object.values(resp).map(r =>
+    [r[500], r[3000], r[10000]].map(v => v.toFixed(1)).join("/")));
+  assert.strictEqual(sigs.size, 15, "all 15 cab responses distinct");
 });
 
 test("sample-rate independence: 44.1k vs 48k cab response close", () => {

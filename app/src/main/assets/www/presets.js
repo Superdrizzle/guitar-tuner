@@ -16,7 +16,9 @@
   var PEDAL_KEYS = ["gate", "compressor", "wah", "overdrive", "distortion",
     "fuzz", "vibe", "eq", "harmonizer", "synth", "chorus", "delay",
     "reverb", "cab"];
-  var CAB_TYPES = ["twin", "ac30", "greenback", "champ", "slant"];
+  var CAB_TYPES = ["twin", "ac30", "greenback", "champ", "slant",
+    "orange412", "tweed410", "britstack", "recto412", "evh412",
+    "friedman412", "hiwatt412", "deluxe112", "bogner212", "metalstack"];
   // Extra per-pedal params beyond on/amount, with defaults (0..1).
   var PEDAL_PARAMS = {
     wah: { park: 0.5 },

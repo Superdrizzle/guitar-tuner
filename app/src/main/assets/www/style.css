@@ -111,7 +111,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
 .pedalNav{display:flex;justify-content:space-between;margin-top:12px}
 .pedalNav button{padding:9px 16px;border-radius:999px;font-weight:700}
 /* Cabinets: image cards (all sizes) */
-.cabGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px}
+.cabGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
 .cabCard{background:linear-gradient(160deg,#2b2f36,#14161a);border:2px solid rgba(255,255,255,.15);
   border-radius:20px;padding:14px;text-align:center;cursor:pointer;color:var(--bone)}
 .cabCard.selected{border-color:#00bedd;box-shadow:0 0 22px rgba(0,190,221,.4)}
@@ -155,6 +155,7 @@ footer{text-align:center;color:var(--muted);font-size:13px;padding:6px 0 10px}
   #cabPage{display:none;width:100%}
   body.cabs #pedalCard{display:none}
   body.cabs #cabPage{display:block}
+  body.cabs{overflow-y:auto}
   .cabGrid{grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
   .cabCard h3{font-size:21px}
 }
