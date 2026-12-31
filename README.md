@@ -16,13 +16,14 @@ https://github.com/user-attachments/assets/669682ec-6e83-494d-8351-897105fff3bb
 - 🔌 **Digital guitar input** — plug in via USB audio interface / digital input for clean, direct signal
 - 🎤 **Microphone mode** — tune and record acoustic guitar with the phone mic, no cables needed
 - ⏺️ **Recorder** — record your playing (pedal sound included) and play it back
+- 🔁 **Looper / backing track** — record a loop through your pedal chain (free length or 1/2/4/8 bars synced to metronome BPM, with count-in and optional click), overdub layers, undo last layer, clear, save the mix as WAV; or load an MP3/WAV backing track and loop it at 0.5–1.5× speed
 - 🎛️ **Pedals** — Compressor, Overdrive, Distortion, Chorus and Delay for digital input, switch by icon
 - 🎼 **Alternate tunings** — Drop D, half/whole step down, Drop C, DADGAD, Open G/D/E
 - ⬆️ **Easy updates** — the app checks GitHub Releases and offers one-tap download
 
 ## Status
 
-✅ v0.7.1 — black pick / cyan waveform icon and matching grey-glass branding. Tuner, recorder, pedalboard, alternate tunings and in-app updates. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
+✅ v0.8.0 — backing-track looper (record/overdub/undo, bar-synced lengths, count-in, WAV export, backing-file player). Black pick / cyan waveform icon, grey-glass branding, tuner, recorder, pedalboard, alternate tunings and in-app updates. v0.7.1 remains the previous release. APKs on [GitHub Releases](https://github.com/Superdrizzle/guitar-tuner/releases). Branding in [docs/branding/BRANDING.md](docs/branding/BRANDING.md).
 
 ## Build
 

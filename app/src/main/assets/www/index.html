@@ -12,6 +12,7 @@
   <button data-rail="metroCard" title="Metronome">🕰</button>
   <button data-rail="inputCard" title="Input">🎚</button>
   <button data-rail="recorder" title="Recorder">⏺</button>
+  <button data-rail="looperCard" title="Looper">🔁</button>
   <button data-rail="cabs" title="Cabinets">🔊</button>
 </nav>
 <header>
@@ -54,6 +55,47 @@
   <p class="hint">Records from the selected input. Takes stay on this device; download to keep one.</p>
 </section>
 
+
+<section class="card" id="looperCard">
+  <h2>🔁 Looper — backing track</h2>
+  <p class="hint">Records through your pedal chain. First pass sets the loop, then overdub layers over it. Use headphones on microphone input.</p>
+  <div class="loopProgress"><div id="loopProgressFill"></div></div>
+  <div class="row">
+    <button id="loopBtn" class="primary" type="button">● Record loop</button>
+    <button id="loopStop" type="button" disabled>■ Stop</button>
+  </div>
+  <div class="row loopRow">
+    <button id="loopUndo" type="button" disabled>↩ Undo layer</button>
+    <button id="loopClear" type="button" disabled>✕ Clear</button>
+    <button id="loopSave" type="button" disabled>⬇ Save WAV</button>
+  </div>
+  <p id="loopLayers" class="hint">No loop yet</p>
+  <div class="row loopRow">
+    <label>Length
+      <select id="loopBars">
+        <option value="0" selected>Free</option>
+        <option value="1">1 bar</option>
+        <option value="2">2 bars</option>
+        <option value="4">4 bars</option>
+        <option value="8">8 bars</option>
+      </select>
+    </label>
+    <label class="loopCheck"><input id="loopCountIn" type="checkbox" checked> Count-in</label>
+    <label class="loopCheck"><input id="loopClick" type="checkbox"> Click</label>
+  </div>
+  <p class="hint">Bar lengths sync to the metronome BPM/beats below.</p>
+  <label for="loopVol" class="tuningLabel">Loop / backing volume</label>
+  <input id="loopVol" type="range" min="0" max="100" value="85">
+  <div class="row loopRow">
+    <label class="backingPick">🎵 Load backing track
+      <input id="backingFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg" hidden>
+    </label>
+    <button id="backingBtn" type="button" disabled>▶ Backing</button>
+  </div>
+  <label for="backingSpeed" class="tuningLabel">Backing speed <span id="backingSpeedLabel">1.00×</span></label>
+  <input id="backingSpeed" type="range" min="50" max="150" value="100">
+  <p id="loopStatus" class="status">Record a loop or load a backing track.</p>
+</section>
 
 <section class="card" id="pedalCard">
   <h2>🎛 Pedals</h2>
@@ -106,5 +148,6 @@
 <script src="pitch.js"></script>
 <script src="pedals.js"></script>
 <script src="app.js"></script>
+<script src="looper.js"></script>
 </body>
 </html>

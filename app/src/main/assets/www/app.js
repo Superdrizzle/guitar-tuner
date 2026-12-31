@@ -312,7 +312,7 @@
   }
 
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.7.1';
+  var APP_VERSION='0.8.0';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);
@@ -437,6 +437,20 @@
     var dx=e.changedTouches[0].clientX-touchX;touchX=null;
     if(dx<-70)document.body.classList.add("cabs");
     if(dx>70)document.body.classList.remove("cabs");},{passive:true});
+  /* Looper hook: isolated looper.js taps the pedalboard master.
+     Exposes only ctx/board/tempo; tuner/pedal/metronome code untouched. */
+  window.GuitarTunerApp = {
+    ensureCtx: ensureCtx,
+    ensureBoard: function () {
+      ensureCtx();
+      if (!board) { board = new Pedalboard(ctx); buildPedalUI(); }
+      return board;
+    },
+    getTempo: function () {
+      return { bpm: +$("metroBpm").value || 90, beats: +$("metroBeats").value || 4 };
+    }
+  };
+
   document.querySelectorAll(".cabCard").forEach(function(card){
     card.addEventListener("click",function(){
       if(!ctx)ensureCtx();
