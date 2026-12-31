@@ -126,13 +126,12 @@
   var camStream = null, recorder = null, chunks = [], takeCount = 0;
   var facing = "user", recStart = 0, recTimer = null;
   var mixNodes = null; // {dest, sources:[], gains:[]} torn down after take
-  var bridgeQueue = Promise.resolve(), bridgeActive = false, lastSavedName = "";
+  var bridgeSession = null, lastSavedName = "", previewComplete = true;
+  var PREVIEW_CAP = 64 * 1024 * 1024;
 
   function status(msg) { $("videoStatus").textContent = msg; }
   function bridge() {
-    return (global.AndroidVideoSaver &&
-      typeof global.AndroidVideoSaver.start === "function")
-      ? global.AndroidVideoSaver : null;
+    return (global.AndroidSaver || global.AndroidVideoSaver) || null;
   }
 
   function setPreviewUI(on) {
@@ -264,25 +263,32 @@
       catch (e2) { status("Video recording not supported here (" + e2.name + ").");
         teardownMix(); return; }
     }
-    chunks = []; takeCount++;
+    chunks = []; takeCount++; previewComplete = true;
     var name = takeName(takeCount, recorder.mimeType || mime);
     lastSavedName = name;
-    var b = bridge();
-    bridgeActive = !!(b && b.start(name, recorder.mimeType || mime || "video/mp4"));
-    bridgeQueue = Promise.resolve();
+    var bytes = 0;
+    bridgeSession = null;
+    if (global.FileSaver) {
+      // Stream to Movies/GuitarTuner chunk-by-chunk while recording
+      // (saver.js). No blob: download links — those crashed WebView.
+      FileSaver.startStream(name, recorder.mimeType || mime || "video/mp4",
+        "video", { status: status }).then(function (session) {
+          bridgeSession = session;
+        }).catch(function () { bridgeSession = null; });
+    }
     recorder.ondataavailable = function (e) {
       if (!e.data || !e.data.size) return;
-      chunks.push(e.data);
-      if (bridgeActive) {
-        // Stream to Android storage chunk-by-chunk (Movies/GuitarTuner)
-        // so long takes are saved even though blob downloads don't work
-        // in WebView. Sequential queue keeps chunk order.
-        bridgeQueue = bridgeQueue.then(function () {
-          return e.data.arrayBuffer().then(function (buf) {
-            b.write(bytesToBase64(new Uint8Array(buf)));
-          });
-        }).catch(function () { bridgeActive = false; });
-      }
+      bytes += e.data.size;
+      var streaming = bridgeSession && bridgeSession.active;
+      if (!streaming || bytes <= PREVIEW_CAP) chunks.push(e.data);
+      else previewComplete = false; // streamed to storage instead
+      if (bridgeSession) bridgeSession.writeBlob(e.data);
+    };
+    recorder.onerror = function (e) {
+      status("Recorder error (" +
+        ((e && e.error && e.error.name) || "unknown") +
+        ") — what was captured is being saved.");
+      try { if (recorder.state === "recording") recorder.stop(); } catch (err) {}
     };
     recorder.onstop = function () { finishTake(name); };
     recorder.start(1000); // 1s chunks: bridge save + crash safety
@@ -310,35 +316,57 @@
     $("videoRes").disabled = false;
     teardownMix();
     var type = (recorder && recorder.mimeType) || "video/webm";
-    var blob = new Blob(chunks, { type: type });
-    var url = URL.createObjectURL(blob);
-    var savedNote = "";
-    if (bridgeActive) {
-      try {
-        await bridgeQueue;
-        var where = bridge().finish();
-        savedNote = where ? " Saved to " + where + "." : " Saved on device.";
-      } catch (e) { savedNote = " Device save failed — use Download/Share."; }
-      bridgeActive = false;
+    var blob = (chunks.length && previewComplete)
+      ? new Blob(chunks, { type: type }) : null;
+    var savedWhere = "";
+    try {
+      if (bridgeSession) savedWhere = await bridgeSession.finish();
+    } catch (e) { savedWhere = ""; }
+    bridgeSession = null;
+    if (!savedWhere && blob && global.FileSaver) {
+      var res = await FileSaver.saveBlob(blob, name, type, "video",
+        { status: status });
+      if (res.ok) savedWhere = res.where;
     }
+    var savedNote = savedWhere ? " Saved to " + savedWhere + "."
+      : " Not saved yet — tap ⬇ to save.";
     var li = document.createElement("li");
     var label = document.createElement("span");
     label.textContent = name;
-    var vid = document.createElement("video");
-    vid.controls = true; vid.playsInline = true; vid.src = url;
-    vid.className = "videoTake";
-    var dl = document.createElement("a");
-    dl.href = url; dl.download = name; dl.textContent = "⬇";
-    dl.setAttribute("aria-label", "Download " + name);
-    li.appendChild(label); li.appendChild(vid); li.appendChild(dl);
+    if (blob) {
+      var vid = document.createElement("video");
+      vid.controls = true; vid.playsInline = true;
+      vid.src = URL.createObjectURL(blob);
+      vid.className = "videoTake";
+      li.appendChild(vid);
+    }
+    var dl = document.createElement("button");
+    dl.type = "button"; dl.textContent = "⬇";
+    dl.setAttribute("aria-label", "Save " + name);
+    dl.addEventListener("click", async function () {
+      try {
+        if (!blob) {
+          status(savedWhere ? "Already saved to " + savedWhere + "."
+            : "Preview too large to re-save — use Share.");
+          return;
+        }
+        dl.disabled = true;
+        var r = await FileSaver.saveBlob(blob, name, type, "video",
+          { status: status });
+        if (r.ok) savedWhere = r.where;
+      } catch (e) {
+        status("Couldn't save " + name + " — app is fine, try Share.");
+      } finally { dl.disabled = false; }
+    });
+    li.appendChild(dl);
     if (bridge()) {
       var sh = document.createElement("button");
       sh.type = "button"; sh.textContent = "Share";
       sh.addEventListener("click", function () {
-        if (!bridge().share()) status("Nothing to share yet — record a take first.");
+        if (global.FileSaver) FileSaver.shareLast({ status: status });
       });
       li.appendChild(sh);
-    } else if (navigator.canShare) {
+    } else if (navigator.canShare && blob) {
       var sh2 = document.createElement("button");
       sh2.type = "button"; sh2.textContent = "Share";
       sh2.addEventListener("click", function () {
@@ -350,9 +378,10 @@
       li.appendChild(sh2);
     }
     $("videoTakes").prepend(li);
-    status("Take saved: " + name + " (" +
-      (type.indexOf("mp4") >= 0 ? "MP4" : "WebM") + ", " +
-      Math.max(1, Math.round(blob.size / 104857.6) / 10) + " MB)." + savedNote);
+    status("Take " + (savedWhere ? "saved" : "ready") + ": " + name + " (" +
+      (type.indexOf("mp4") >= 0 ? "MP4" : "WebM") +
+      (blob ? ", " + Math.max(1, Math.round(blob.size / 104857.6) / 10) + " MB" : "") +
+      ")." + savedNote);
   }
 
   $("videoOpenBtn").addEventListener("click", function () {

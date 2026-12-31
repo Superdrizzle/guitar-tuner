@@ -387,14 +387,29 @@ registerProcessor('loop-capture',LoopCapture);`;
       L.gain.gain.value = this.value / 100;
       L.backing.gain.gain.value = this.value / 100;
     });
-    $("loopSave").addEventListener("click", function () {
+    $("loopSave").addEventListener("click", async function () {
       if (!L.layers.length) return;
-      var wav = encodeWav(mixLayers(L.layers), ctx().sampleRate);
-      var url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
-      var a = document.createElement("a");
-      a.href = url; a.download = "guitar-loop.wav"; a.click();
-      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
-      setStatus("Saved guitar-loop.wav (" + L.layers.length + " layers mixed).");
+      // Stream through the AndroidSaver bridge (Music/GuitarTuner).
+      // A blob: download link crashes Android WebView's download
+      // listener; FileSaver catches every failure as a status.
+      var btn = this;
+      try {
+        btn.disabled = true;
+        var wav = encodeWav(mixLayers(L.layers), ctx().sampleRate);
+        var blob = new Blob([wav], { type: "audio/wav" });
+        if (window.FileSaver) {
+          var res = await FileSaver.saveBlob(blob, "guitar-loop.wav",
+            "audio/wav", "audio", { status: setStatus });
+          if (res.ok) {
+            setStatus("Saved to " + res.where + " (" +
+              L.layers.length + " layers mixed).");
+          }
+        } else {
+          setStatus("Saving is not available here.");
+        }
+      } catch (e) {
+        setStatus("Couldn't save the loop — app is fine, try again.");
+      } finally { btn.disabled = !L.layers.length; }
     });
     $("backingFile").addEventListener("change", function () {
       var file = this.files && this.files[0];

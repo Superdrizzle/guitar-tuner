@@ -3,6 +3,8 @@
   var $ = function (id) { return document.getElementById(id); };
   var ctx = null, stream = null, analyser = null, raf = null;
   var recorder = null, chunks = [], recStart = 0, recTimer = null, takeCount = 0;
+  var recSession = null, recBytes = 0, recName = "", recMime = "";
+  var recPreviewComplete = true;
   var smoothed = 0, tunerPaused = false, tunerEnabled = true, board = null, monitorOn = false;
   var sourceNode = null, userPickedInput = false, openingInput = false, autoInput1Tried = false;
 
@@ -457,15 +459,55 @@
     }
   });
 
-  // Recorder
+  // Recorder. Takes stream to Music/GuitarTuner through the
+  // AndroidSaver bridge while recording (saver.js) — a blob:
+  // download link here used to crash the whole app in WebView.
+  // Preview chunks are retained only up to a cap once streaming is
+  // confirmed, so long takes cannot OOM the page.
+  var PREVIEW_CAP = 48 * 1024 * 1024;
   $("recordBtn").addEventListener("click", function () {
     if (recorder && recorder.state === "recording") { recorder.stop(); return; }
     if (!stream) return;
-    chunks = [];
-    recorder = new MediaRecorder(board ? board.recordDestination.stream : stream);
-    recorder.ondataavailable = function (e) { if (e.data.size) chunks.push(e.data); };
+    chunks = []; recBytes = 0; recPreviewComplete = true;
+    try {
+      recorder = new MediaRecorder(board ? board.recordDestination.stream : stream);
+    } catch (e) {
+      setStatus("Recording not supported here (" + (e.name || e) + ").");
+      return;
+    }
+    recMime = recorder.mimeType || "audio/webm";
+    takeCount++;
+    var ext = recMime.indexOf("mp4") >= 0 ? "m4a"
+      : recMime.indexOf("ogg") >= 0 ? "ogg" : "webm";
+    recName = "guitar-take-" + takeCount + "." + ext;
+    recSession = null;
+    if (window.FileSaver) {
+      FileSaver.startStream(recName, recMime, "audio",
+        { status: setStatus }).then(function (session) {
+          recSession = session;
+        }).catch(function () { recSession = null; });
+    }
+    recorder.ondataavailable = function (e) {
+      if (!e.data || !e.data.size) return;
+      recBytes += e.data.size;
+      var streaming = recSession && recSession.active;
+      if (!streaming || recBytes <= PREVIEW_CAP) chunks.push(e.data);
+      else recPreviewComplete = false; // streamed to storage instead
+      if (recSession) recSession.writeBlob(e.data);
+    };
+    recorder.onerror = function (e) {
+      setStatus("Recorder error (" +
+        ((e && e.error && e.error.name) || "unknown") +
+        ") — what was captured is being saved.");
+      try { if (recorder.state === "recording") recorder.stop(); } catch (err) {}
+    };
     recorder.onstop = saveTake;
-    recorder.start();
+    try { recorder.start(1000); }
+    catch (e) {
+      setStatus("Couldn't start recording (" + (e.name || e) + ").");
+      if (recSession) recSession.abort();
+      return;
+    }
     // Tuner off while recording: stop pitch detection/rendering so the
     // needle doesn't chase the take and the mic path stays clean.
     tunerPaused = true;
@@ -487,7 +529,7 @@
     }, 250);
   });
 
-  function saveTake() {
+  async function saveTake() {
     clearInterval(recTimer);
     tunerPaused = false;
     if (!tunerEnabled) showTunerOff();
@@ -497,24 +539,82 @@
     $("inTune").textContent = "Play a string…";
     $("recordBtn").textContent = "● Record";
     $("recTime").textContent = "0:00";
-    var type = recorder.mimeType || "audio/webm";
-    var blob = new Blob(chunks, { type: type });
-    var url = URL.createObjectURL(blob);
-    takeCount++;
-    var ext = type.indexOf("mp4") >= 0 ? "m4a" : type.indexOf("ogg") >= 0 ? "ogg" : "webm";
+    var type = recMime || (recorder && recorder.mimeType) || "audio/webm";
+    var name = recName || ("guitar-take-" + takeCount + ".webm");
+    var blob = (chunks.length && recPreviewComplete)
+      ? new Blob(chunks, { type: type }) : null;
+    var savedWhere = "";
+    try {
+      if (recSession) savedWhere = await recSession.finish();
+    } catch (e) { savedWhere = ""; }
+    recSession = null;
+    if (!savedWhere && blob && window.FileSaver) {
+      // Stream could not open silently (legacy permission / storage
+      // error): save the retained take now — this path may ask for
+      // storage permission or offer the "Save as" picker, and any
+      // failure is a status message, never a crash.
+      var res = await FileSaver.saveBlob(blob, name, type, "audio",
+        { status: setStatus });
+      if (res.ok) savedWhere = res.where;
+    }
     var li = document.createElement("li");
     var label = document.createElement("span");
-    label.textContent = "Take " + takeCount;
-    var audio = document.createElement("audio");
-    audio.controls = true; audio.src = url;
-    var a = document.createElement("a");
-    a.href = url; a.download = "guitar-take-" + takeCount + "." + ext; a.textContent = "⬇";
-    li.appendChild(label); li.appendChild(audio); li.appendChild(a);
+    label.textContent = "Take " + takeCount +
+      (savedWhere ? " · " + savedWhere : " · not saved yet");
+    li.appendChild(label);
+    if (blob) {
+      var audio = document.createElement("audio");
+      audio.controls = true;
+      audio.src = URL.createObjectURL(blob);
+      li.appendChild(audio);
+    }
+    var dl = document.createElement("button");
+    dl.type = "button"; dl.textContent = "⬇";
+    dl.setAttribute("aria-label", "Save " + name);
+    dl.addEventListener("click", async function () {
+      try {
+        if (savedWhere && !blob) {
+          setStatus("Already saved to " + savedWhere + ".");
+          return;
+        }
+        if (!blob || !window.FileSaver) {
+          setStatus(savedWhere ? "Already saved to " + savedWhere + "."
+            : "Nothing to save for this take.");
+          return;
+        }
+        dl.disabled = true;
+        var r = await FileSaver.saveBlob(blob, name, type, "audio",
+          { status: setStatus });
+        if (r.ok) {
+          savedWhere = r.where;
+          label.textContent = "Take " + takeCount + " · " + savedWhere;
+        }
+      } catch (e) {
+        setStatus("Couldn't save " + name + " — app is fine, try Share.");
+      } finally { dl.disabled = false; }
+    });
+    li.appendChild(dl);
+    if (window.FileSaver && FileSaver.hasBridge()) {
+      var sh = document.createElement("button");
+      sh.type = "button"; sh.textContent = "Share";
+      sh.addEventListener("click", function () {
+        FileSaver.shareLast({ status: setStatus });
+      });
+      li.appendChild(sh);
+    }
     $("takes").prepend(li);
+    if (savedWhere) setStatus("Take saved to " + savedWhere + ".");
   }
 
+  // Native shell could not hand a download to DownloadManager
+  // (e.g. a stray blob: link). Report it; never a crash.
+  window.onNativeDownloadBlocked = function () {
+    setStatus("That download couldn't start. Recordings save to " +
+      "Music/Movies/GuitarTuner — use ⬇/Share on the take.");
+  };
+
   // --- Easy updates: check GitHub Releases, one tap to download the APK ---
-  var APP_VERSION='0.15.1';
+  var APP_VERSION='0.15.2';
   var updateUrl = null;
   function newer(a, b) { // is a > b ?
     var pa = a.split(".").map(Number), pb = b.split(".").map(Number);

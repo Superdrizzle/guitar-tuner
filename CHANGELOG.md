@@ -1,5 +1,8 @@
 # Changelog
 
+## v0.15.2
+- Recording download crash fix: tapping download on a take shut the app down. Root cause was not SD-card permission — audio takes, looper WAV and video takes used blob: download links, and the WebView download listener fed the blob: URL to DownloadManager (http/https only), throwing uncaught. All saves now stream in 256 KB slices through a unified AndroidSaver bridge: MediaStore Music/GuitarTuner (audio + looper), Movies/GuitarTuner (video), Downloads/GuitarTuner (other), no storage permission on Android 10+ (scoped storage); WRITE_EXTERNAL_STORAGE is declared maxSdkVersion 28 and requested at save time only on Android 8-9, with a SAF "Save as" picker fallback everywhere. Audio/video takes auto-save while recording (preview retained only up to a cap, so long takes cannot OOM), looper WAV and take download buttons save through the bridge, Share uses a content:// provider for legacy files, the download listener ignores non-http URLs, and every native/JS save failure is caught and shown as a status message instead of crashing. Includes the v0.15.1 native compile fix.
+
 ## v0.15.1
 - Native compile fix: AAUDIO_FORMAT_FLOAT -> AAUDIO_FORMAT_PCM_FLOAT; AAudioStreamBuilder_setInputPreset/setUsage/setContentType (API 28+) are now resolved at runtime via dlsym behind an API-level check, so the engine compiles and runs on minSdk 26 while API 28+ devices still get unprocessed input / game usage / music content type. No behavior change otherwise.
 
